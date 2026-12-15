@@ -1,89 +1,138 @@
 # agent-eval-playbook
 
-Repo de referencia para evaluar agentes de IA: cada experimento es una carpeta con un agente, un dataset con las respuestas de un humano y unas métricas, y se puede repetir y comparar con los demás. Sirve para consultar cómo se montó cada pieza cuando haya que evaluar otros agentes o proyectos.
+Repo de referencia para evaluar agentes de IA. Cada experimento es una carpeta con un agente, un dataset con las respuestas de un humano y unas métricas, y se puede repetir y comparar con los demás.
 
-Caso actual: un agente de reclamaciones de seguro de viaje. Decide cada claim con `approve`, `decline` o `refer`, y se compara con lo que decidió el tramitador humano. Cada experimento está hecho con las dos plataformas, **LangSmith** y **Langfuse**, con la misma lógica.
+Caso actual: un agente de reclamaciones de seguro de viaje. Decide cada claim con `approve`, `decline` o `refer`, y se compara con lo que decidió el tramitador humano. Cada experimento está hecho con **LangSmith** y con **Langfuse**.
 
 ## Estructura
 
-| Carpeta               | Qué contiene                                                                                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `1_simple_1_tool/`    | **Experimento 1, el baseline**: el agente calcula él mismo el pago. Una sola tool (`record_decision`). Es el punto de partida y lleva comentarios propios.                  |
-| `2_improved_2_tools/` | **Experimento 2, la calculadora**: el agente puede llamar además a la tool `calculate_payout` para calcular el pago. Corre solo este experimento, con el código más limpio. |
-| `data/`               | Lo que leen los experimentos: claims difíciles, decisiones de los tramitadores, pólizas, `policy_wording.md` y `plans.json` (lo usa la calculadora).                        |
-
-Dentro de cada carpeta:
-
-- Carpeta 1: `baseline_common.py` (lo compartido: datos, agente, puntuación, informes), `baseline_experiment_langsmith.py` y `baseline_experiment_langfuse.py`.
-- Carpeta 2: `common.py` (lo compartido), `payout_calculator.py` (las reglas para calcular el pago), `experiments_langsmith.py` y `experiments_langfuse.py`.
-- Raíz: `export_rationales.py` y `compare_experiments.py`, herramientas para cualquier experimento (ver más abajo).
-
-### Añadir un experimento
-
-1. Crea la carpeta `N_nombre_del_experimento/` (el número indica el orden) con su `common.py` y los scripts de cada plataforma.
-2. Usa el mismo `DATASET` y el mismo modelo que los demás, para poder compararlos. Si cambias el modelo, repite también el baseline.
-3. Pon al experimento un `experiment_prefix` (LangSmith) o `name` (Langfuse) distinto, sin espacios, por ejemplo `Payout-tool`. Las herramientas de la raíz lo reciben como argumento.
-4. Compara con `compare_experiments.py` y revisa los rationales con `export_rationales.py`.
-
-## Uso
-
-1. `cp .env.example .env` y rellena `OPENAI_API_KEY`, más `LANGSMITH_API_KEY` o las `LANGFUSE_*`, según la plataforma que vayas a usar.
-2. Instala y ejecuta desde la carpeta del experimento:
-
 ```
-uv sync
-cd 2_improved_2_tools
-uv run python experiments_langsmith.py        # o experiments_langfuse.py
+data/                       claims, decisiones de los tramitadores, pólizas
+experiments/
+  0-llm_call/               una sola llamada al modelo, sin agente ni tools
+  1-agent_1_tool/           agente con la tool record_decision (el baseline)
+  2-agent_2_tools/          además, la tool calculate_payout (calculadora)
+  model_effort_times_variables.py             modelos, TINY y N_TIMES (los ajustes, en un solo sitio)
+  run_experiment_with_various_models.py     lanza un experimento con varios modelos
+  compare_experiments_from_langsmith.py                    tabla comparativa
+  export_rationales_from_langsmith.py                      CSV con los rationales
 ```
 
-Para el baseline, lo mismo desde `1_simple_1_tool` con `baseline_experiment_langsmith.py` (o `..._langfuse.py`).
+Las tres carpetas tienen los mismos ficheros: `common.py` (lo compartido), `run_langsmith.py` y `run_langfuse.py` (lo que se lanza).
 
-Ajustes arriba de `common.py` / `baseline_common.py`:
+## Empezar
 
-- `MODEL` es el modelo del agente (ahora `gpt-6-luna`), junto con `PRICE_PER_MILLION_INPUT` y `PRICE_PER_MILLION_OUTPUT`, que se usan para calcular `llm_cost`. Si cambias de modelo, actualiza también los precios.
-- `TINY = True` ejecuta solo 5 claims, para probar barato.
-- `N_TIMES` repite el experimento ese número de veces (cada repetición aparece como un experimento nuevo en la plataforma).
-- `DATASET` es el nombre del dataset en la plataforma. Todos los experimentos comparten el mismo, para poder compararlos.
+1. `cp .env.example .env` y rellena `OPENROUTER_API_KEY` (con saldo en openrouter.ai) y `LANGSMITH_API_KEY` (o las `LANGFUSE_*`).
+2. `uv sync`
 
-## Lecciones que ya han salido
+Todos los comandos siguientes se lanzan desde la carpeta `experiments/`, salvo los de la sección «Correr un experimento».
 
-- **Fija un solo modelo.** `openrouter/free` elige un modelo gratuito al azar en cada petición, y con eso no se puede saber si una mejora viene del cambio o del modelo. Además, tiene un límite diario de peticiones y los claims restantes fallan con un `429`.
-- **Repite y no te fíes de pocos claims.** El mismo claim puede dar importes distintos entre ejecuciones (`N_TIMES`), y con 5 claims (`TINY`) un 100 % no prueba nada.
-- **`create_examples` no actualiza: falla con un `409`** si el id ya existe. Por eso `upload_dataset` lee los ids existentes y solo sube los que faltan.
-- **`list_runs` está deprecado.** Para leer runs se usa `client.runs.query`, que es asíncrona.
-- **El coste con la API de OpenAI hay que calcularlo** a partir de los tokens y los precios; el campo `cost` que daba OpenRouter ya no existe.
-- **Que la decisión salga bien no prueba que el razonamiento sea bueno.** Un agente puede acertar por un argumento más débil que el del humano, y las métricas de decisión e importe no lo detectan.
+## Elegir modelo
 
-## Exportar los rationales a CSV (`export_rationales.py`, en la raíz)
+Los ajustes están en `experiments/model_effort_times_variables.py`: `TINY = True` usa solo 5 claims (barato, para probar), y `N_TIMES` es cuántas veces se repite el experimento.
 
-Baja de LangSmith, para cada claim, la respuesta del tramitador (decisión, pago y motivo) junto a la del agente (decisión, pago y rationale), y la guarda en un CSV para abrirlo en Excel o pasárselo a alguien. Solo lee de LangSmith; no cambia nada allí. Está en la raíz porque sirve para cualquier experimento, de cualquier carpeta, mientras compartan dataset.
+`MAX_REQUESTS_PER_MINUTE = 18` hace que los experimentos esperen entre llamadas, porque OpenRouter limita las cuentas nuevas a 20 peticiones por minuto y modelo (si no, responde con un error `429`). Con ese límite una llamada tarda unos 3 segundos como mínimo y el barrido es más lento. Con `None` no espera. La columna `speed` **no cuenta esa espera**: mide solo lo que tarda el modelo.
 
-```
-uv run python export_rationales.py "Payout-tool"               # un experimento
-uv run python export_rationales.py "Baseline" "Payout-tool"    # varios, lado a lado
-uv run python export_rationales.py "Payout-tool-b0b83a5a"      # una ejecución concreta
-uv run python export_rationales.py                             # sin argumentos: lista los experimentos que hay
-```
+El modelo y el nivel de razonamiento se escriben una sola vez, en la lista `MODELS` de ese mismo fichero:
 
-- Cada argumento es el **nombre del experimento**. Si es solo el prefijo (`Payout-tool`), coge la ejecución más reciente; si es el nombre completo (con el sufijo que añade LangSmith), usa justo esa. El script imprime `using experiment ...` para que veas cuál ha elegido.
-- El CSV se guarda en la raíz con los nombres pedidos en el suyo: `rationales_Payout-tool.csv`, `rationales_Baseline_vs_Payout-tool.csv`. Cada petición genera su propio fichero.
-- Solo salen los claims que algún experimento ejecutó (con `TINY = True`, 5 de 25).
-- Columnas por experimento: `<nombre>_decision`, `_payout`, `_right`, `_mistake_cost`, `_rationale`. Junto a ellas, `handler_decision`, `handler_payout` y `handler_reason`.
-- Un claim cuyo run falló (por ejemplo, por un límite de tokens) sale con la columna `<nombre>_error` rellena y el resto vacío.
-- Cierra el CSV en Excel antes de volver a ejecutar el mismo comando: Windows no deja sobrescribirlo si está abierto.
-- Necesita `LANGSMITH_API_KEY` en el `.env`.
+- Un experimento lanzado solo usa la **primera** entrada.
+- Para probar otro modelo, añade una entrada con su nombre en OpenRouter (`proveedor/modelo`). No hay precios que escribir: OpenRouter da el coste exacto de cada respuesta.
 
-## Comparar experimentos en una tabla (`compare_experiments.py`, en la raíz)
+## Correr un experimento
 
-Muestra las métricas de varios experimentos de LangSmith, uno por fila, como la tabla del cuaderno. Lee los resultados de LangSmith, así que sirve aunque cada experimento se haya ejecutado en otro script o en otro día.
+Un experimento, con el modelo de la primera entrada de `MODELS`. Se lanza desde la carpeta del experimento, con **LangSmith** o con **Langfuse**:
 
 ```
-uv run python compare_experiments.py "Baseline" "Payout-tool"
-uv run python compare_experiments.py "Baseline-d703e8ea" "Payout-tool-b0b83a5a"   # ejecuciones concretas
+cd experiments/0-llm_call        # una sola llamada al modelo (nombre en LangSmith: Single-call-<modelo>-<nivel>)
+uv run python run_langsmith.py
+uv run python run_langfuse.py
+
+cd experiments/1-agent_1_tool    # agente con record_decision (nombre: Baseline-<modelo>-<nivel>)
+uv run python run_langsmith.py
+uv run python run_langfuse.py
+
+cd experiments/2-agent_2_tools   # agente con calculate_payout (nombre: Payout-tool-<modelo>-<nivel>)
+uv run python run_langsmith.py
+uv run python run_langfuse.py
 ```
 
-Está en la raíz porque compara experimentos de cualquier carpeta; vale con que compartan dataset. Por ahora importa la puntuación (`run_scores`, `score_table`) de `2_improved_2_tools/common.py`, y las funciones de LangSmith de `export_rationales.py`.
+Para correr **uno solo con otro modelo** de `MODELS` (tiene que estar en la lista), pon su nombre y nivel en variables de entorno antes del comando:
 
-- Los nombres se eligen igual que en `export_rationales.py`: prefijo (la ejecución más reciente) o nombre completo.
-- Si un claim falló en algún experimento (por ejemplo, por un límite de tokens), se puntúan **solo los claims que respondieron todos**, para que la comparación sea justa. El script imprime cuántos son.
-- Columnas: `decision_accuracy`, `accuracy`, `precision`, `recall`, `kappa`, `cost_of_mistakes`, `straight_through` y `llm_cost`, las mismas que calcula `run_scores` en `common.py`.
+```
+# PowerShell
+$env:MODEL="meta/muse-ember"; $env:REASONING_EFFORT="high"; uv run python run_langsmith.py
+
+# bash
+MODEL=meta/muse-ember REASONING_EFFORT=high uv run python run_langsmith.py
+```
+
+El nombre del experimento lleva siempre el modelo y el nivel, por ejemplo `Single-call-meta-muse-ember-high` (LangSmith añade al final un sufijo aleatorio). Así los distingues de un vistazo en la plataforma. Si no está en la lista, el script se detiene y te lo dice. Añade `NO_PLOTS=1` (`$env:NO_PLOTS="1"` en PowerShell) para que no abra el navegador con la matriz de confusión.
+
+## Comparar modelos
+
+Lanza un experimento con **todos** los modelos de `MODELS`, uno detrás de otro, y luego saca la tabla. Se lanza desde `experiments/`, con la carpeta como argumento (solo LangSmith):
+
+```
+cd experiments
+uv run python run_experiment_with_various_models.py 0-llm_call
+uv run python run_experiment_with_various_models.py 1-agent_1_tool
+uv run python run_experiment_with_various_models.py 2-agent_2_tools
+
+uv run python compare_experiments_from_langsmith.py --models
+```
+
+Sin la carpeta, el primer comando solo imprime cómo usarlo. La tabla se lanza con `--models`, y solo después de haber lanzado alguno de los experimentos.
+
+Salen dos tablas en la terminal, una fila por combinación (la media de las `N_TIMES` repeticiones del último lanzamiento):
+
+1. `accuracy`, `mistakes` (cost_of_mistakes) y `speed`, con una columna por repetición (`19/25`) y una de media (`_avg`).
+2. `decision_acc` y `recall` igual, y después `precision`, `kappa`, `straight_through`, `llm_cost`, `format_errors` y `failed`.
+
+`format_errors` cuenta las veces que el modelo contestó con un formato inutilizable (por ejemplo, el JSON repetido dos veces) y hubo que volver a preguntarle, sumadas en todas las repeticiones. Si tras 3 intentos sigue sin contestar bien, ese claim sale en `failed`: no se puntúa y no se disfraza de `refer`.
+
+Además guarda **`experiments/models_table.csv`** con todas las columnas como números (Excel confundiría `8/14` con una fecha), más `claims` y `handler_approvals`, que son los denominadores. Ciérralo en Excel antes de repetir el comando.
+
+## Comparar experimentos
+
+Compara dos o más experimentos por su nombre. Si es un prefijo (`Baseline`) coge la ejecución más reciente **de cualquier modelo**; para fijar el modelo, usa el prefijo con modelo y nivel (`Baseline-openai-gpt-6-luna-none`); si es el nombre completo (`Baseline-openai-gpt-6-luna-none-d703e8ea`), usa justo esa:
+
+```
+cd experiments
+uv run python compare_experiments_from_langsmith.py "Baseline" "Payout-tool"                       # dos, por prefijo
+uv run python compare_experiments_from_langsmith.py "Single-call" "Baseline" "Payout-tool"         # los tres
+uv run python compare_experiments_from_langsmith.py "Baseline-d703e8ea" "Payout-tool-b0b83a5a"     # ejecuciones concretas
+uv run python compare_experiments_from_langsmith.py "Single-call-openai-gpt-6-luna-none" "Single-call-meta-muse-ember-none"   # el mismo experimento con otro modelo
+uv run python compare_experiments_from_langsmith.py --models                                       # todos los modelos (ver arriba)
+```
+
+Pide como mínimo dos nombres, salvo con `--models`. Puntúa solo los claims que respondieron todos los experimentos, y de cada nombre usa una sola ejecución (la más reciente, si es un prefijo).
+
+## Ver los rationales
+
+Un CSV con, para cada claim, la decisión del tramitador junto a la del agente y su razonamiento:
+
+```
+cd experiments
+uv run python export_rationales_from_langsmith.py "Payout-tool"                              # un experimento
+uv run python export_rationales_from_langsmith.py "Baseline" "Payout-tool"                   # varios, lado a lado
+uv run python export_rationales_from_langsmith.py "Single-call" "Baseline" "Payout-tool"     # los tres
+uv run python export_rationales_from_langsmith.py "Payout-tool-b0b83a5a"                     # una ejecución concreta
+uv run python export_rationales_from_langsmith.py "Single-call-meta-muse-ember-low"              # con un modelo y nivel concretos
+uv run python export_rationales_from_langsmith.py                                            # lista los experimentos que hay
+```
+
+El CSV se guarda en `experiments/` con los nombres pedidos en el suyo (`rationales_Baseline_vs_Payout-tool.csv`). Ciérralo en Excel antes de repetir el comando.
+
+## Método
+
+1. **Llamada única (`0-`)**: prueba de concepto y cribado barato de modelos. Se elige uno razonable.
+2. **Añadir complejidad, una cosa por paso (`1-`, `2-`...)** con el modelo **fijo**, comparando cada paso con el anterior.
+3. **Barrido de modelos al final**, con la mejor arquitectura, para decidir coste frente a precisión.
+
+## Añadir un experimento
+
+1. Crea `experiments/N-nombre/` con `common.py`, `run_langsmith.py` y `run_langfuse.py`, como las demás.
+2. Usa el mismo `DATASET`, y el nombre del experimento con `experiment_name("Mi-experimento")`, sin espacios.
+3. Compara con `compare_experiments_from_langsmith.py`.
+
+Lo aprendido hasta ahora está en [NOTAS.md](NOTAS.md).

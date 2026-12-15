@@ -1,5 +1,7 @@
 import json
 import os
+import sys
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -14,14 +16,23 @@ from payout_calculator import Benefit, Line, Payout, work_out_payout
 
 load_dotenv(override=True)
 
-MODEL = "gpt-6-luna" # Reasoning: none, low, medium, high, xhigh, max
-PRICE_PER_MILLION_INPUT = 0.10
-PRICE_PER_MILLION_OUTPUT = 0.50
-DATA = Path(__file__).parent.parent / "data"
+# The model, the reasoning effort, TINY and N_TIMES are written once, in experiments/model_effort_times_variables.py.
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from model_effort_times_variables import (  # noqa: E402
+    N_TIMES,
+    TINY,
+    MODEL,
+    OPENROUTER_BASE_URL,
+    REASONING_EFFORT,
+    call_cost,
+    experiment_name,
+    rate_limiter,
+    waited_so_far,
+)
+
+DATA = Path(__file__).parents[2] / "data"
 DATASET = "harder-claims"
 
-TINY = True
-N_TIMES = 3
 
 DECISIONS = ["approve", "decline", "refer"]
 WRONGFUL_DECLINE = 1500
@@ -124,7 +135,12 @@ def calculate_payout(policy_id: str, benefit: Benefit, lines: list[Line], paid_b
 
 llm = ChatOpenAI(
     model=MODEL,
-    reasoning_effort="none",
+    base_url=OPENROUTER_BASE_URL,
+    api_key=os.getenv("OPENROUTER_API_KEY"),
+    reasoning_effort=REASONING_EFFORT,
+    # Espera entre llamadas para no pasar de MAX_REQUESTS_PER_MINUTE (límite de OpenRouter para cuentas nuevas, error 429).
+    # Explicación en model_effort_times_variables.py.
+    rate_limiter=rate_limiter,
     timeout=120,
     max_retries=5,
 )
@@ -134,15 +150,15 @@ payout_agent = create_agent(model=llm, tools=[record_decision, calculate_payout]
 
 def decide(agent, claim, config=None): # AGENT_ACTION
     """Run an agent on one claim and return its decision, with the cost of its model calls."""
+    # Cronómetro: anotamos la hora y cuánto había esperado ya el limitador, para medir solo lo que tarda el modelo.
+    waited, start = waited_so_far(), time.time()
     result = agent.invoke({"messages": [{"role": "user", "content": make_user_prompt(claim)}]}, config=config)
+    # Segundos totales menos lo que el limitador nos hizo esperar = lo que tardó de verdad el modelo (columna `speed`).
+    seconds = time.time() - start - (waited_so_far() - waited)
     answer = recorded.get(claim["claim_id"], {"decision": "refer", "payout": 0.0, "rationale": "Nothing recorded"})
-    usages = [message.usage_metadata for message in result["messages"] if message.type == "ai"]
-    cost = sum(
-        usage["input_tokens"] * PRICE_PER_MILLION_INPUT / 1_000_000 + usage["output_tokens"] * PRICE_PER_MILLION_OUTPUT / 1_000_000
-        for usage in usages
-    )
+    cost = call_cost(result["messages"])
     print(f"{claim['claim_id']}: {answer['decision']} ${answer['payout']:,.2f}")
-    return {**answer, "cost": cost}
+    return {**answer, "cost": cost, "seconds": round(seconds, 2)}
 
 # ---------------------------------------------------------------------------
 # 3. Scoring
@@ -238,6 +254,8 @@ def claims_overview():
 
 def show_confusion_matrix(table, title):
     """Draw the confusion matrix, with the handler's decision on each row and the agent's in each column."""
+    if os.getenv("NO_PLOTS"):  # run_experiment_with_various_models.py sets it, so that it does not open a browser tab for each run
+        return
     matrix = pd.crosstab(table["handler"], table["agent"]).reindex(index=DECISIONS, columns=DECISIONS, fill_value=0)
     fig = px.imshow(matrix, text_auto=True, color_continuous_scale="Blues", labels={"x": "Agent", "y": "Handler", "color": "Claims"}, title=title)
     fig.show()
