@@ -1,23 +1,11 @@
-"""Experiment 1: the baseline, with Langfuse.
-
-(data, agent, scoring, views) lives in baseline_common.py. What is left here is the Langfuse part:
-
-  1. Upload the claims to Langfuse as a dataset (input = claim, expected_output = handler's decision).
-  2. `langfuse.run_experiment` runs the agent on every dataset item (the "task"),
-     then scores each item (item evaluator) and the whole run (run evaluator).
-
-Run it with:  uv run python baseline_experiment_langfuse.py
-"""
-
 import pandas as pd
 from langfuse import Evaluation, get_client
 from langfuse.langchain import CallbackHandler
 
-from baseline_common import (
+from common import (
     DATASET,
     N_TIMES,
     TINY,
-    baseline_agent,
     claims,
     claims_overview,
     decide,
@@ -25,20 +13,20 @@ from baseline_common import (
     is_right,
     is_tiny,
     mistake_cost,
-    recorded,
+    experiment_name,
+    single_call,
     run_scores,
     score_table,
     show_report,
 )
 
-langfuse = get_client()  # reads LANGFUSE_SECRET_KEY / PUBLIC_KEY / BASE_URL from the environment
-langfuse_handler = CallbackHandler()  # sends every LangChain call to Langfuse as a trace
+langfuse = get_client()
+langfuse_handler = CallbackHandler()
 
 
-# Langfuse la llama una vez por cada claim del dataset, y ella le pasa ese claim al agente y devuelve su decisión:
-def baseline_task(*, item, **kwargs):
-    """The task Langfuse runs on each dataset item: the baseline agent on one claim."""
-    return decide(baseline_agent, item.input, config={"callbacks": [langfuse_handler]})
+def single_call_task(*, item, **kwargs):
+    """The task Langfuse runs on each dataset item: one call to the model on one claim."""
+    return decide(single_call, item.input, config={"callbacks": [langfuse_handler]})
 
 
 def score_claim(*, output, expected_output, **kwargs):
@@ -73,8 +61,8 @@ def upload_dataset():
         )
 
 
-def run_baseline():
-    """Experiment 1: run the baseline agent N_TIMES over the dataset. Returns one table with every run."""
+def run_single_call():
+    """Experiment 0: run the single call N_TIMES over the dataset. Returns one table with every run."""
     upload_dataset()
     dataset = langfuse.get_dataset(DATASET)
     items = dataset.items
@@ -84,18 +72,17 @@ def run_baseline():
 
     tables = []
     for run in range(1, N_TIMES + 1):
-        recorded.clear()
-        baseline = langfuse.run_experiment(
-            name="Baseline",
-            description="The agent works out each payout itself",
+        single = langfuse.run_experiment(
+            name=experiment_name("Single-call"),
+            description="One call to the model, with Structured Outputs: no agent and no tools",
             data=items,
-            task=baseline_task,
+            task=single_call_task,
             evaluators=[score_claim],
             run_evaluators=[score_run],
-            max_concurrency=1,  # one claim at a time: `recorded` is shared state
+            max_concurrency=1,
         )
-        print(baseline.format())
-        tables.append(score_table(to_pairs(baseline.item_results)).assign(run=run))
+        print(single.format())
+        tables.append(score_table(to_pairs(single.item_results)).assign(run=run))
     return pd.concat(tables, ignore_index=True)
 
 
@@ -104,4 +91,4 @@ if __name__ == "__main__":
         raise SystemExit("Langfuse auth failed: check LANGFUSE_* in .env")
 
     print(claims_overview()["decision"].value_counts())
-    show_report(run_baseline())
+    show_report(run_single_call(), experiment_name("Single-call"))

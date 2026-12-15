@@ -11,7 +11,7 @@ from typing import Literal, TypedDict
 
 from pydantic import BaseModel, Field
 
-DATA = Path(__file__).parent.parent / "data"
+DATA = Path(__file__).parents[2] / "data"
 PLAN_DATA = json.loads((DATA / "plans.json").read_text(encoding="utf-8"))
 PLANS = {plan["plan"]: plan for plan in PLAN_DATA["plans"]}
 ADD_ONS = {add_on["add_on"]: add_on for add_on in PLAN_DATA["add_ons"]}

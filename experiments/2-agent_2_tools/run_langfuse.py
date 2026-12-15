@@ -9,6 +9,7 @@ from common import (
     claims,
     claims_overview,
     decide,
+    experiment_name,
     expected_output,
     is_right,
     is_tiny,
@@ -74,7 +75,7 @@ def run_payout_tool():
     for run in range(1, N_TIMES + 1):
         recorded.clear()
         payout_tool = langfuse.run_experiment(
-            name="Payout-tool",
+            name=experiment_name("Payout-tool"),
             description="The agent works out each payout with the payout tool",
             data=items,
             task=payout_tool_task,
@@ -92,4 +93,4 @@ if __name__ == "__main__":
         raise SystemExit("Langfuse auth failed: check LANGFUSE_* in .env")
 
     print(claims_overview()["decision"].value_counts())
-    show_report(run_payout_tool(), "Payout-tool")
+    show_report(run_payout_tool(), experiment_name("Payout-tool"))

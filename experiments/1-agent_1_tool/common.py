@@ -6,11 +6,14 @@
   - the scoring: is_right, mistake_cost, kappa, score_table, run_scores
   - the pandas / plotly views
 
-The platform files (baseline_experiment_langfuse.py / _langsmith.py) only add: the dataset upload,
+The platform files (run_langfuse.py / _langsmith.py) only add: the dataset upload,
 the call that runs the experiment, and the wrappers that adapt the scoring to each platform's API.
 """
 
 import json
+import os
+import sys
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -23,14 +26,23 @@ from langchain_openai import ChatOpenAI
 
 load_dotenv(override=True)
 
-MODEL = "gpt-6-luna"
-PRICE_PER_MILLION_INPUT = 0.10  # $ per million input tokens
-PRICE_PER_MILLION_OUTPUT = 0.50  # $ per million output tokens
-DATA = Path(__file__).parent.parent / "data"
+# The model, the reasoning effort, TINY and N_TIMES are written once, in experiments/model_effort_times_variables.py.
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from model_effort_times_variables import (  # noqa: E402
+    N_TIMES,
+    TINY,
+    MODEL,
+    OPENROUTER_BASE_URL,
+    REASONING_EFFORT,
+    call_cost,
+    experiment_name,
+    rate_limiter,
+    waited_so_far,
+)
+
+DATA = Path(__file__).parents[2] / "data"
 DATASET = "harder-claims"
 
-TINY = True  # True = only 5 claims, for a quicker/cheaper run
-N_TIMES = 3  # how many times the experiment is repeated
 
 DECISIONS = ["approve", "decline", "refer"]
 WRONGFUL_DECLINE = 1500  # cost ($) of declining a claim the handler approved or referred
@@ -137,7 +149,12 @@ def record_decision(claim_id: str, rationale: str, decision: Literal["approve", 
 
 llm = ChatOpenAI(
     model=MODEL,
-    reasoning_effort="none",
+    base_url=OPENROUTER_BASE_URL,
+    api_key=os.getenv("OPENROUTER_API_KEY"),
+    reasoning_effort=REASONING_EFFORT,
+    # Espera entre llamadas para no pasar de MAX_REQUESTS_PER_MINUTE (límite de OpenRouter para cuentas nuevas, error 429).
+    # Explicación en model_effort_times_variables.py.
+    rate_limiter=rate_limiter,
     timeout=120,
     max_retries=5,
 )
@@ -151,17 +168,17 @@ def decide(agent, claim, config=None): # AGENT_ACTION
 
     `config` is how a platform attaches tracing (Langfuse passes a callback handler; LangSmith passes nothing).
     """
+    # Cronómetro: anotamos la hora y cuánto había esperado ya el limitador, para medir solo lo que tarda el modelo.
+    waited, start = waited_so_far(), time.time()
     result = agent.invoke({"messages": [{"role": "user", "content": make_user_prompt(claim)}]}, config=config)
+    # Segundos totales menos lo que el limitador nos hizo esperar = lo que tardó de verdad el modelo (columna `speed`).
+    seconds = time.time() - start - (waited_so_far() - waited)
     # If the agent never called record_decision, the claim would go to a handler: count it as a referral. - dict.get(k, d) devuelve recorded[k] si k está en el diccionario, o d si no está
     answer = recorded.get(claim["claim_id"], {"decision": "refer", "payout": 0.0, "rationale": "Nothing recorded"})
-    # The cost of the model calls is worked out from the tokens each AI message used (usage_metadata), with the model's price per million tokens. Messages that are not from the AI (system, user, tool) are ignored.
-    usages = [message.usage_metadata for message in result["messages"] if message.type == "ai"]
-    cost = sum(
-        usage["input_tokens"] * PRICE_PER_MILLION_INPUT / 1_000_000 + usage["output_tokens"] * PRICE_PER_MILLION_OUTPUT / 1_000_000
-        for usage in usages
-    )
+    # The cost is what OpenRouter charged for the model calls (it comes in each AI message). Messages that are not from the AI (system, user, tool) are ignored.
+    cost = call_cost(result["messages"])
     print(f"{claim['claim_id']}: {answer['decision']} ${answer['payout']:,.2f}")
-    return {**answer, "cost": cost}
+    return {**answer, "cost": cost, "seconds": round(seconds, 2)}
 
 
 # ---------------------------------------------------------------------------
@@ -306,6 +323,8 @@ def average_scores(table):
 
 def show_confusion_matrix(table, title):
     """Draw the confusion matrix, with the handler's decision on each row and the agent's in each column."""
+    if os.getenv("NO_PLOTS"):  # run_experiment_with_various_models.py sets it, so that it does not open a browser tab for each run
+        return
     matrix = pd.crosstab(table["handler"], table["agent"]).reindex(index=DECISIONS, columns=DECISIONS, fill_value=0)
     fig = px.imshow(matrix, text_auto=True, color_continuous_scale="Blues", labels={"x": "Agent", "y": "Handler", "color": "Claims"}, title=title)
     fig.show()
@@ -313,11 +332,11 @@ def show_confusion_matrix(table, title):
 
 def show_report(baseline_table):
     """Print and draw the results of the baseline."""
-    show_confusion_matrix(baseline_table, "Baseline")
+    show_confusion_matrix(baseline_table, experiment_name("Baseline"))
 
     print("\nClaims the baseline got wrong (decision or amount):")
     # The rationale column is left out: each one is a whole paragraph and it makes the table too wide for the terminal.
-    # The rationales are in LangSmith, and export_rationales.py puts them in a CSV.
+    # The rationales are in LangSmith, and export_rationales_from_langsmith.py puts them in a CSV.
     wrong = baseline_table[~baseline_table["right"]].assign(payout_diff=lambda t: t["agent_payout"] - t["handler_payout"])
     columns = ["claim_id", "run", "handler", "agent", "handler_payout", "agent_payout", "payout_diff", "mistake_cost"]
     print(wrong.sort_values(["claim_id", "run"])[columns].to_string(index=False, float_format=lambda value: f"{value:,.2f}"))

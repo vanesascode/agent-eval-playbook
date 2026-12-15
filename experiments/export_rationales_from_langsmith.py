@@ -6,14 +6,14 @@
 #   experiment -> root runs   (uno por example; outputs = lo que devolvió el target: decision, payout, rationale...)
 # Cada run apunta a su example con run.reference_example_id, y así los emparejamos.
 #
-# Está en la raíz porque sirve para cualquier experimento, presente o futuro, de cualquier carpeta.
+# Está en la carpeta experiments/ (fuera de cada experimento) porque sirve para cualquier experimento, presente o futuro, de cualquier carpeta.
 # Los experimentos tienen que compartir dataset (DATASET en common.py).
 #
-# Uso (desde la raíz):  uv run python export_rationales.py "Payout-tool"
-#                       uv run python export_rationales.py "Baseline" "Payout-tool"   (los dos, lado a lado)
+# Uso (desde experiments/):  uv run python export_rationales_from_langsmith.py "Payout-tool"
+#                       uv run python export_rationales_from_langsmith.py "Baseline" "Payout-tool"   (los dos, lado a lado)
 # Cada argumento puede ser un prefijo ("Payout-tool", coge la ejecución más reciente) o el nombre
 # completo ("Payout-tool-b0b83a5a", fija esa ejecución). Sin argumentos, lista los experimentos que hay.
-# El CSV se guarda en la raíz, con los nombres pedidos en el suyo: rationales_Baseline_vs_Payout-tool.csv
+# El CSV se guarda en esta carpeta (experiments/), con los nombres pedidos en el suyo: rationales_Baseline_vs_Payout-tool.csv
 
 import asyncio
 import datetime
@@ -27,7 +27,7 @@ from langsmith import Client
 
 # La puntuación (is_right, mistake_cost) vive de momento en la carpeta del último experimento. Los nombres de
 # carpeta empiezan por un número y no se pueden importar como paquete, así que se añade al path de búsqueda.
-sys.path.insert(0, str(Path(__file__).parent / "2_improved_2_tools"))
+sys.path.insert(0, str(Path(__file__).parent / "2-agent_2_tools"))
 
 from common import DATASET, is_right, mistake_cost
 
@@ -72,7 +72,7 @@ async def fetch_runs(project_ids):
             async for run in client.runs.query(
                 project_ids=[project_id],
                 is_root=True,
-                selects=["ID", "NAME", "RUN_TYPE", "REFERENCE_EXAMPLE_ID", "OUTPUTS", "ERROR"],
+                selects=["ID", "NAME", "RUN_TYPE", "REFERENCE_EXAMPLE_ID", "OUTPUTS", "ERROR", "START_TIME", "END_TIME"],
                 min_start_time=since,
             )
         ]
