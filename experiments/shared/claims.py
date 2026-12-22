@@ -1,13 +1,10 @@
 """The claims every experiment runs on, and the choice of which set of claims: `--dataset`.
 
-    uv run python run_langsmith.py                             the DEFAULT_DATASET of model_effort_times_variables.py
+    uv run python run_langsmith.py                             the DEFAULT_DATASET of settings.py
     uv run python run_langsmith.py --dataset even-harder       another one
 
 The same option works in every script: the four experiments, run_experiment_with_various_models.py,
 compare_experiments_from_langsmith.py and export_rationales_from_langsmith.py.
-
-It is all here, and not in each common.py, because the experiments share the dataset in LangSmith: whichever runs
-first uploads it, so all of them have to upload exactly the same thing.
 
 To add a dataset: a folder in data/evals/ with claims.json, decisions.json and policies.json, and an entry in DATASETS.
 """
@@ -17,9 +14,9 @@ import json
 import sys
 from pathlib import Path
 
-from model_effort_times_variables import DEFAULT_DATASET, TINY
+from shared.settings import DEFAULT_DATASET, TINY
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = Path(__file__).parents[2] / "data"
 
 # What you write after --dataset -> its folder in data/evals/, and its name and description in LangSmith.
 DATASETS = {

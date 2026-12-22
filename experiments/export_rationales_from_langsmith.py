@@ -1,20 +1,20 @@
-# Exporta un CSV con, para cada claim, la respuesta del tramitador (el output esperado del dataset)
-# junto a la respuesta y el rationale del agente en uno o varios experimentos de LangSmith.
+# Exports a CSV with, for each claim, the handler's answer (the expected output in the dataset)
+# beside the answer and the rationale of the agent in one or more LangSmith experiments.
 #
-# Dónde está cada dato en LangSmith:
-#   dataset    -> examples    (inputs = el claim, outputs = decisión / pago / motivo del tramitador)
-#   experiment -> root runs   (uno por example; outputs = lo que devolvió el target: decision, payout, rationale...)
-# Cada run apunta a su example con run.reference_example_id, y así los emparejamos.
+# Where each thing is in LangSmith:
+#   dataset    -> examples    (inputs = the claim, outputs = the handler's decision / payout / reason)
+#   experiment -> root runs   (one per example; outputs = what the target returned: decision, payout, rationale...)
+# Each run points to its example with run.reference_example_id, and that is how we pair them.
 #
-# Está en la carpeta experiments/ (fuera de cada experimento) porque sirve para cualquier experimento, presente o futuro, de cualquier carpeta.
-# Los experimentos tienen que ser del mismo dataset. Con --dataset se elige cuál (harder o even-harder);
-# sin él, DEFAULT_DATASET de model_effort_times_variables.py.
+# It is in the experiments/ folder (outside each experiment) because it works for any experiment, present or future, in any folder.
+# The experiments have to be from the same dataset. --dataset chooses which one (harder or even-harder);
+# without it, DEFAULT_DATASET in shared/settings.py.
 #
-# Uso (desde experiments/):  uv run python export_rationales_from_langsmith.py 2-agent_2_tools
-#                       uv run python export_rationales_from_langsmith.py 1-agent_1_tool 2-agent_2_tools   (los dos, lado a lado)
-# Cada argumento puede ser la carpeta del experimento, sola o con el modelo y el nivel (coge la ejecución más reciente),
-# o el nombre completo (2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a, fija esa ejecución). Sin argumentos, lista los experimentos que hay.
-# El CSV se guarda en esta carpeta (experiments/), con los nombres pedidos en el suyo: rationales_harder_1-agent_1_tool_vs_2-agent_2_tools.csv
+# Usage (from experiments/):  uv run python export_rationales_from_langsmith.py 2-agent_2_tools
+#                             uv run python export_rationales_from_langsmith.py 1-agent_1_tool 2-agent_2_tools   (both, side by side)
+# Each argument can be the folder of the experiment, alone or with the model and the effort (it takes the most recent run),
+# or the full name (2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a, exactly that run). With no arguments, it lists the experiments there are.
+# The CSV is saved in this folder (experiments/), with the names asked for in its own: rationales_harder_1-agent_1_tool_vs_2-agent_2_tools.csv
 
 import asyncio
 import datetime
@@ -26,26 +26,13 @@ from pathlib import Path
 import pandas as pd
 from langsmith import Client
 
-# La puntuación (is_right, mistake_cost) vive de momento en la carpeta del último experimento. Los nombres de
-# carpeta empiezan por un número y no se pueden importar como paquete, así que se añade al path de búsqueda.
-sys.path.insert(0, str(Path(__file__).parent / "3-agent_3_tools_rag"))
+from shared.claims import DATASET, DATASET_KEY
+from shared.scoring import found_fact, is_right, mistake_cost
 
-from claims_dataset import DATASET, DATASET_KEY
-from common import found_fact, is_right, mistake_cost
+client = Client()  # reads LANGSMITH_API_KEY from the environment
 
-client = Client()  # lee LANGSMITH_API_KEY del entorno
-
-# El servidor rechaza consultas que abarquen más de 401 días, así que solo miramos hasta aquí hacia atrás.
+# The server rejects queries that cover more than 401 days, so we only look this far back.
 SEARCH_DAYS = 90
-
-# Los primeros experimentos no se guardaron con el nombre de su carpeta, sino con estos. Gracias a esta lista, al escribir
-# la carpeta también se encuentran. Se puede borrar cuando esos resultados ya no interesen.
-OLD_NAMES = {
-    "0-llm_call": "Single-call",
-    "1-agent_1_tool": "Baseline",
-    "2-agent_2_tools": "Payout-tool",
-    "3-agent_3_tools_rag": "RAG-tool",
-}
 
 
 def names_from_command_line():
@@ -55,34 +42,50 @@ def names_from_command_line():
 
 def folder_of(project_name, model, reasoning):
     """The folder of the experiment that a LangSmith name belongs to: `2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a` -> `2-agent_2_tools`."""
-    for folder, old_name in OLD_NAMES.items():
-        if project_name.startswith(old_name):
-            return folder
     return project_name.split(f"-{model.replace('/', '-')}-{reasoning}-")[0]
 
 
+def is_asked_for(project, name):
+    """Whether a name written by the user (the folder, alone or with the model and the effort, or the full name) means this experiment."""
+    if project.name == name:
+        return True
+    # The whole folder has to be the same: when 2-agent_2_tools is asked for, a result of 2-agent_2_tools_v2 will not do.
+    meta = (project.extra or {}).get("metadata", {})
+    folder = folder_of(project.name, meta.get("model", ""), meta.get("reasoning", ""))
+    return project.name.startswith(f"{name}-") and (name == folder or name.startswith(f"{folder}-"))
+
+
 def find_experiment(name_or_prefix):
-    """The experiment with exactly that name, or else the most recent one whose name starts with it."""
-    # Llamada 1 del SDK - client.list_projects: en LangSmith un experimento se guarda como "project".
-    # reference_dataset_name deja solo los experimentos ejecutados sobre nuestro dataset, y de esos cogemos los que
-    # empiezan por lo que nos han pedido. Los nombres son como "2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a":
-    # el prefijo que dimos en client.evaluate(experiment_prefix=...) más un sufijo aleatorio.
-    prefixes = [name_or_prefix]
-    for folder, old_name in OLD_NAMES.items():
-        if name_or_prefix.startswith(folder):
-            prefixes.append(name_or_prefix.replace(folder, old_name, 1))
+    """The experiment with exactly that name, or else the most recent one of that folder (and model and effort, if they are given)."""
+    # SDK call 1 - client.list_projects: in LangSmith an experiment is stored as a "project".
+    # reference_dataset_name leaves only the experiments run on our dataset, and from those we take the ones that
+    # match what we were asked for. The names look like "2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a":
+    # the prefix we gave in client.evaluate(experiment_prefix=...) plus a random suffix.
     experiments = [
         project
         for project in client.list_projects(reference_dataset_name=DATASET)
-        if project.name.startswith(tuple(prefixes))
+        if is_asked_for(project, name_or_prefix)
     ]
     if not experiments:
         raise SystemExit(f"No experiment starting with '{name_or_prefix}' found in dataset {DATASET}")
-    # Si lo que pasamos es el nombre completo, fija esa ejecución concreta; si es un prefijo, la más reciente.
+    # If we were given the full name, exactly that run; if it is a prefix, the most recent one.
     for project in experiments:
         if project.name == name_or_prefix:
             return project
     return max(experiments, key=lambda project: project.start_time)
+
+
+def find_repetitions(name_or_prefix):
+    """All the repetitions (N_TIMES) of the launch that `find_experiment` chooses. With a full name, only that one."""
+    chosen = find_experiment(name_or_prefix)
+    if chosen.name == name_or_prefix:
+        return [chosen]
+    batch = chosen.extra["metadata"]["batch"]  # the repetitions of one launch share this value
+    return [
+        project
+        for project in client.list_projects(reference_dataset_name=DATASET)
+        if is_asked_for(project, name_or_prefix) and project.extra["metadata"].get("batch") == batch
+    ]
 
 
 async def fetch_runs(project_ids):
@@ -90,11 +93,11 @@ async def fetch_runs(project_ids):
     since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=SEARCH_DAYS)
     runs_by_project = {}
     for project_id in project_ids:
-        # Llamada 2 del SDK - client.runs.query: la consulta de runs actual y pública (client.list_runs está deprecada).
-        # Es asíncrona: devuelve un paginador que se recorre con "async for".
-        # is_root=True: solo el run de más arriba de cada example (el target), no las llamadas internas al LLM ni a las tools.
-        # selects: los únicos campos que le pedimos al servidor; "NAME" y "RUN_TYPE" los exige el esquema Run.
-        # min_start_time: obligatorio para el servidor, con un tope de 401 días hacia atrás.
+        # SDK call 2 - client.runs.query: the current, public way to query runs (client.list_runs is deprecated).
+        # It is asynchronous: it returns a paginator that is read with "async for".
+        # is_root=True: only the top run of each example (the target), not the calls inside it to the LLM or the tools.
+        # selects: the only fields we ask the server for; "NAME" and "RUN_TYPE" are required by the Run schema.
+        # min_start_time: required by the server, at most 401 days back.
         runs_by_project[project_id] = [
             run
             async for run in client.runs.query(
@@ -111,13 +114,13 @@ def experiment_answers(runs, examples_by_id):
     """The agent's answer to each claim in one experiment, keyed by claim id."""
     answers = {}
     for run in runs:
-        # reference_example_id llega como texto; los examples están indexados por UUID.
+        # reference_example_id comes as text; the examples are indexed by UUID.
         example = examples_by_id.get(uuid.UUID(str(run.reference_example_id)))
         if example is None:
             continue
         outputs = run.outputs or {}
-        # Un run que se cayó (por ejemplo por el límite 429 de OpenRouter) tiene run.error y no trae
-        # decision en sus outputs, así que guardamos el motivo en vez de la respuesta.
+        # A run that crashed (for example, because of OpenRouter's 429 limit) has run.error and no
+        # decision in its outputs, so we save the reason instead of the answer.
         if run.error or "decision" not in outputs:
             answers[example.metadata["claim_id"]] = {"error": str(run.error or "no decision recorded")}
         else:
@@ -127,8 +130,8 @@ def experiment_answers(runs, examples_by_id):
 
 def build_table(prefixes):
     """One row per claim: the handler's answer, then the answer of each experiment beside it."""
-    # Llamada 3 del SDK - client.list_examples: todos los examples del dataset. Cada uno lleva la respuesta
-    # del tramitador en example.outputs y nuestro claim_id en example.metadata (puesto por upload_dataset).
+    # SDK call 3 - client.list_examples: all the examples in the dataset. Each one has the handler's
+    # answer in example.outputs and our claim_id in example.metadata (put there by upload_dataset).
     examples = list(client.list_examples(dataset_name=DATASET))
     examples_by_id = {example.id: example for example in examples}
 
@@ -148,12 +151,12 @@ def build_table(prefixes):
         experiments[prefix] = find_experiment(prefix)
         print(f"{prefix}: using experiment {experiments[prefix].name}")
 
-    # Un solo asyncio.run para todas las consultas: el cliente asíncrono queda ligado al bucle que lo usa por primera vez.
+    # A single asyncio.run for all the queries: the asynchronous client stays tied to the first loop that uses it.
     runs_by_project = asyncio.run(fetch_runs([str(experiment.id) for experiment in experiments.values()]))
 
     run_claims = set()
     for prefix, experiment in experiments.items():
-        # Prefijo de las columnas del CSV; con el nombre completo incluye el sufijo, así dos ejecuciones no se pisan.
+        # Prefix of the columns in the CSV; with the full name it includes the suffix, so two runs do not overwrite each other.
         label = prefix.lower().replace(" ", "_").replace("-", "_")
         for claim_id, answer in experiment_answers(runs_by_project[str(experiment.id)], examples_by_id).items():
             expected = expected_by_claim[claim_id]
@@ -164,15 +167,15 @@ def build_table(prefixes):
             rows[claim_id].update({
                 f"{label}_decision": answer["decision"],
                 f"{label}_payout": answer["payout"],
-                # Las mismas funciones de puntuación que el experimento, para que el CSV coincida con los números de LangSmith.
+                # The same scoring functions as the experiment, so that the CSV matches the numbers in LangSmith.
                 f"{label}_right": is_right(answer, expected),
                 f"{label}_mistake_cost": mistake_cost(answer, expected),
                 f"{label}_rationale": answer["rationale"],
             })
             found = found_fact(answer, expected)
-            if found is not None:  # solo los agentes con memoria, en los claims que necesitan un dato
+            if found is not None:  # only the agents with memory, on the claims that need a fact
                 rows[claim_id][f"{label}_found_fact"] = found
-    # Solo los claims que algún experimento ejecutó (con TINY = True son 5 de 25).
+    # Only the claims that some experiment ran (with TINY = True, 5 of the 25).
     return pd.DataFrame([row for claim_id, row in rows.items() if claim_id in run_claims]).sort_values("claim_id")
 
 
@@ -183,6 +186,6 @@ if __name__ == "__main__":
         raise SystemExit('Pass at least one experiment name, for example: 2-agent_2_tools\nExperiments in the dataset ' + DATASET + ':\n  ' + "\n  ".join(available))
     table = build_table(names)
     output = Path(__file__).parent / (re.sub(r"[^\w.-]", "_", f"rationales_{DATASET_KEY}_" + "_vs_".join(names)) + ".csv")
-    # utf-8-sig añade una marca (BOM) para que Excel abra bien los acentos y los símbolos.
+    # utf-8-sig adds a mark (BOM) so that Excel opens accents and symbols correctly.
     table.to_csv(output, index=False, encoding="utf-8-sig")
     print(f"{len(table)} claims written to {output}")

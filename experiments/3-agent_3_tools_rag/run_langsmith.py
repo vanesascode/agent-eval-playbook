@@ -1,122 +1,69 @@
-import asyncio
-import datetime
-import os
+"""Experiment 3: the agent of experiment 2, plus a memory of facts that it can search (RAG).
 
-import pandas as pd
-from langsmith import Client
+The memory is in memory.py. To look inside it, show_memory.py.
 
-from common import (
-    DATASET,
-    DATASET_DESCRIPTION,
-    N_TIMES,
-    MODEL,
-    REASONING_EFFORT,
-    TINY,
-    claims,
-    decide,
-    experiment_name,
-    expected_output,
-    found_fact,
-    is_right,
-    is_tiny,
-    mistake_cost,
-    prepare_memory,
-    recorded,
-    reject_other_arguments,
-    run_scores,
-    score_table,
-    show_claims_to_run,
-    show_report,
-)
+Run it from experiments/:  uv run python 3-agent_3_tools_rag/run_langsmith.py
+"""
 
-os.environ.setdefault("LANGSMITH_TRACING", "true")
-client = Client()
+import sys
+import time
+from pathlib import Path
+
+from langchain.agents import create_agent
+from langchain.agents.middleware import ToolRetryMiddleware
+from langchain_mcp_adapters.tools import load_mcp_tools
+
+from memory import facts_found, open_memory, prepare_memory
+
+sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
+from shared.agent import build_answer  # noqa: E402
+from shared.langsmith_run import run_experiment  # noqa: E402
+from shared.model import build_llm, waited_so_far  # noqa: E402
+from shared.prompts import PAYOUT_TOOL_LINE, RECORD_LINE, make_system_prompt, make_user_prompt  # noqa: E402
+from shared.tools import calculate_payout, record_decision  # noqa: E402
+
+MEMORY_LINE = "Before you decide, search your memory for any product, event or place in the claim that you need to know more about.\n"
+SYSTEM_PROMPT = make_system_prompt(RECORD_LINE, PAYOUT_TOOL_LINE, MEMORY_LINE)
+llm = build_llm()
 
 
-async def rag_tool_target(inputs): # TARGET
-    """The target LangSmith runs on each example: the agent with the payout tool and the memory on one claim."""
-    return await decide(inputs["claim"])
+def build_agent(memory_search):
+    """The agent of experiment 2 plus the search in the memory. This is agentic RAG: the agent chooses when to search and for what."""
+    return create_agent(
+        model=llm,
+        tools=[record_decision, calculate_payout, *memory_search],
+        system_prompt=SYSTEM_PROMPT,
+        middleware=[ToolRetryMiddleware(max_retries=3)],  # a search that fails is tried again
+    )
 
 
-def score_claim(outputs, reference_outputs): # SCORE_CASE
-    """Evaluator (one example): whether the agent got the claim right, the cost of its mistake, and whether it found the fact it needed."""
-    if not outputs or "decision" not in outputs:
-        return {"results": []}  # the call failed: there is no answer to score (the failure is already in the experiment)
-    results = [
-        {"key": "right", "score": int(is_right(outputs, reference_outputs))},
-        {"key": "mistake_cost", "score": mistake_cost(outputs, reference_outputs)},
-    ]
-    found = found_fact(outputs, reference_outputs)
-    if found is not None:
-        results.append({"key": "found_fact", "score": int(found)})
-    return {"results": results}
-
-
-def score_run(runs, examples): # SCORE_RUN 
-    """Summary evaluator (whole run): LangSmith gives it every run and every example of the experiment."""
-    expected_by_id = {example.id: example for example in examples}
-    pairs = []
-    for run in runs:
-        if not run.outputs or "decision" not in run.outputs:
-            continue  # the call failed (error in the experiment): no answer to score
-        example = expected_by_id[run.reference_example_id]
-        pairs.append((example.metadata["claim_id"], run.outputs, example.outputs))
-    if not pairs:
-        return {"results": []}  # every claim failed: nothing to score
-    scores = run_scores(score_table(pairs))
-    return {"results": [{"key": name, "score": float(value)} for name, value in scores.items()]}
-
-
-def upload_dataset():
-    """Upload the claims as a LangSmith dataset. Only the examples that are not in the dataset yet are created."""
-    if not client.has_dataset(dataset_name=DATASET):
-        client.create_dataset(DATASET, description=DATASET_DESCRIPTION)
-    # Claims are recognised by claim_id. LangSmith picks the example ids: it never lets the id of a deleted example be used again.
-    uploaded = {example.metadata["claim_id"] for example in client.list_examples(dataset_name=DATASET)}
-    new_examples = [
-        {
-            "inputs": {"claim": claim},
-            "outputs": expected_output(claim),
-            "metadata": {"claim_id": claim["claim_id"], "tiny": is_tiny(claim)},
-        }
-        for claim in claims
-        if claim["claim_id"] not in uploaded
-    ]
-    if new_examples:
-        client.create_examples(dataset_name=DATASET, examples=new_examples)
-        print(f"Uploaded the {len(new_examples)} claims of {DATASET} that were not in LangSmith yet (always the whole dataset, also with TINY)")
-
-
-async def run_rag_tool():
-    """Experiment 3: run the agent with the memory N_TIMES over the dataset. Returns one table with every run."""
-    await prepare_memory()
-    upload_dataset()
-    all_examples = list(client.list_examples(dataset_name=DATASET))
-    examples = [example for example in all_examples if example.metadata["tiny"]] if TINY else all_examples
-
-    tables = []
-    # One tag for the N_TIMES experiments of this launch, so compare_experiments_from_langsmith.py --models can group them.
-    batch = datetime.datetime.now().isoformat()
-    for run in range(1, N_TIMES + 1):
-        recorded.clear()
-        rag_tool = await client.aevaluate(  # aevaluate: the asynchronous evaluate, because the memory tools are asynchronous
-            rag_tool_target,
-            data=examples,
-            evaluators=[score_claim],
-            summary_evaluators=[score_run],
-            experiment_prefix=experiment_name(__file__),
-            metadata={"model": MODEL, "reasoning": REASONING_EFFORT, "technique": "Agent + payout tool + RAG", "kind": "Agent", "batch": batch},
-            description="The agent with the payout tool, which can also search a memory of facts in Qdrant",
-            max_concurrency=1,
-        )
-        pairs = [(row["example"].metadata["claim_id"], row["run"].outputs, row["example"].outputs) async for row in rag_tool if row["run"].outputs and "decision" in row["run"].outputs]
-        if not pairs:
-            raise SystemExit("Every claim failed, so there is nothing to score. The first error is printed above (look for \'Error running target function\').")
-        tables.append(score_table(pairs).assign(run=run))
-    return pd.concat(tables, ignore_index=True)
+async def decide(claim): # AGENT_ACTION
+    """Run the agent on one claim and return its decision, the cost of its model calls and the facts its searches found."""
+    result, failure = None, None
+    # One memory server for each claim. It is read-only: the agent can search, but it cannot change the memory.
+    async with open_memory() as session:
+        agent = build_agent(await load_mcp_tools(session))
+        # Stopwatch: it starts with the server already running. We note the time and how long the limiter has made us wait so far.
+        waited, start = waited_so_far(), time.time()
+        try:
+            result = await agent.ainvoke({"messages": [{"role": "user", "content": make_user_prompt(claim)}]})
+        except Exception as error:
+            # It is raised outside the `async with`: inside, the MCP session wraps it in an "unhandled errors in a TaskGroup"
+            # and the reason (for example, a 429) would not be seen in LangSmith.
+            failure = error
+        # Total seconds minus what the limiter made us wait = model + searches (`speed` column).
+        seconds = time.time() - start - (waited_so_far() - waited)
+    if failure:
+        raise failure
+    return {**build_answer(claim, result["messages"], seconds), "retrieved": facts_found(result["messages"])}
 
 
 if __name__ == "__main__":
-    reject_other_arguments()
-    show_claims_to_run()
-    show_report(asyncio.run(run_rag_tool()), experiment_name(__file__))
+    run_experiment(
+        decide,
+        script=__file__,
+        technique="Agent + payout tool + RAG",
+        kind="Agent",
+        description="The agent with the payout tool, which can also search a memory of facts in Qdrant",
+        prepare=prepare_memory,
+    )

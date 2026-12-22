@@ -31,7 +31,7 @@ cd experiments
 
 ## Tu primera evaluación
 
-Cada lanzamiento llama a un modelo de pago. Para gastar lo mínimo mientras pruebas, abre `model_effort_times_variables.py` y pon `TINY = True` (usa 5 claims en lugar de 25) y `N_TIMES = 1` (una sola repetición).
+Cada lanzamiento llama a un modelo de pago. Para gastar lo mínimo mientras pruebas, abre `shared/settings.py` y pon `TINY = True` (usa 5 claims en lugar de 25) y `N_TIMES = 1` (una sola repetición).
 
 Después, lanza el experimento más sencillo:
 
@@ -45,7 +45,7 @@ Los demás se lanzan igual, cambiando la carpeta.
 
 ## Elegir los claims
 
-Hay dos conjuntos de 25 claims (*datasets*), `harder` y `even-harder`. Si no dices nada, se usa el que ponga en `DEFAULT_DATASET`, en `model_effort_times_variables.py`. Para usar otro en un solo comando, añade `--dataset`.
+Hay dos conjuntos de 25 claims (*datasets*), `harder` y `even-harder`. Si no dices nada, se usa el que ponga en `DEFAULT_DATASET`, en `shared/settings.py`. Para usar otro en un solo comando, añade `--dataset`.
 
 - **`harder`**: sus claims se resuelven con la póliza y lo que cuenta el cliente.
 - **`even-harder`**: es más difícil. En 19 de sus claims falta un dato, como qué tipo de aparato es un «Halden Arc» o cuándo se anunció una tormenta. Es el que conviene para el experimento 3, el único que puede buscar esos datos.
@@ -93,7 +93,7 @@ Al comparar se usa el mismo dataset por defecto que al lanzar, el de `DEFAULT_DA
 
 Es lo normal: lanzas `2-agent_2_tools` hoy, cambias de modelo y mañana lo lanzas otra vez. LangSmith no borra el resultado anterior, guarda los dos. Entonces, cuando escribes `2-agent_2_tools` al comparar, ¿cuál de los dos se usa?
 
-**Se usa siempre el más reciente.** Si es el que quieres, no necesitas saber nada más y puedes saltarte el resto de este apartado.
+**Se usa siempre el más reciente.** Si lo lanzaste con varias repeticiones (`N_TIMES`), se hace la media de todas. Si es el que quieres, no necesitas saber nada más y puedes saltarte el resto de este apartado.
 
 Si quieres otro, tienes que escribir más parte de su nombre. Para ver los nombres de todos los resultados guardados, lanza este comando sin nada detrás (o con `--dataset`, para ver los de otro dataset):
 
@@ -115,7 +115,7 @@ El nombre lleva el experimento, el modelo (`openai-gpt-6-luna`), su nivel de raz
 | --- | --- | --- |
 | `2-agent_2_tools` | el del miércoles | es el más reciente de los tres |
 | `2-agent_2_tools-openai-gpt-6-luna-none` | el del martes | es el más reciente con ese modelo y ese nivel |
-| `2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a` | el del lunes | es el nombre completo, y solo hay uno así |
+| `2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a` | el del lunes | es el nombre completo, y solo hay uno así (si había más repeticiones, no hace la media) |
 
 Esto también sirve para comparar el mismo experimento con dos modelos distintos:
 
@@ -188,9 +188,26 @@ Estos dos comandos van sin `python`, a diferencia de los demás.
 
 **Una memoria correcta no basta: el agente también tiene que buscar bien.** Si busca «Halden Arc», el dato de ese aparato sale el primero. Si busca con una descripción vaga, puede quedar fuera de los 10. Eso es lo que mide `found_fact`. Si te sale baja, abre el claim en LangSmith, mira qué texto usó el agente en `qdrant-find` y pruébalo aquí.
 
+### Cómo se conecta el agente a la memoria: MCP
+
+MCP (*Model Context Protocol*) es una forma estándar de dar herramientas a un agente. Un programa aparte, el **servidor MCP**, ofrece las herramientas, y el agente las usa sin saber cómo están hechas por dentro. Es como un enchufe: si los dos lados siguen el estándar, encajan.
+
+En este repo solo se usa en el experimento 3. Las otras herramientas, `record_decision` y `calculate_payout`, son funciones de Python escritas en `shared/tools.py`. La búsqueda en la memoria no la hemos programado: viene hecha en el servidor MCP oficial de Qdrant.
+
+```
+agente  →  qdrant-find("Halden Arc")  →  servidor MCP de Qdrant  →  qdrant_data
+agente  ←  los 10 datos más parecidos  ←  servidor MCP de Qdrant  ←  qdrant_data
+```
+
+1. **Arrancar el servidor.** `memory.py` lo pone en marcha en tu ordenador con `uvx`, que lo descarga la primera vez. No hay que instalar ni contratar nada.
+2. **Obtener las herramientas.** `load_mcp_tools` le pregunta al servidor qué ofrece y lo convierte en herramientas normales para el agente.
+3. **Usarlas.** El agente decide cuándo llamar a `qdrant-find` y qué buscar, igual que decide cuándo usar la calculadora.
+
+El servidor ofrece también `qdrant-store`, para guardar datos. Solo se usa al llenar la memoria. Durante el experimento se arranca en modo de solo lectura, uno nuevo para cada claim, y así el agente no puede cambiar la memoria.
+
 ## Probar otros modelos
 
-Los modelos están en la lista `MODELS` de `model_effort_times_variables.py`, cada uno con su nivel de razonamiento (cuánto «piensa» antes de responder). Un experimento lanzado normalmente usa **el primero de la lista**. Para probar otro, añádelo con el nombre que tiene en OpenRouter.
+Los modelos están en la lista `MODELS` de `shared/settings.py`, cada uno con su nivel de razonamiento (cuánto «piensa» antes de responder). Un experimento lanzado normalmente usa **el primero de la lista**. Para probar otro, añádelo con el nombre que tiene en OpenRouter.
 
 También puedes lanzar un experimento con todos los modelos de la lista, uno detrás de otro. Es lo que más gasta, porque lo repite entero para cada uno:
 
@@ -198,7 +215,7 @@ También puedes lanzar un experimento con todos los modelos de la lista, uno det
 uv run python run_experiment_with_various_models.py 2-agent_2_tools
 ```
 
-Cuando termine, saca la tabla que los compara:
+Cuando termine, saca la tabla que los compara. Solo incluye los lanzamientos hechos con el valor de `TINY` que tengas puesto en ese momento, para no mezclar pruebas de 5 claims con lanzamientos de 25:
 
 ```
 uv run python compare_experiments_from_langsmith.py --models
@@ -223,7 +240,7 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmi
 
 ## Si algo falla
 
-- **Error `429`**: OpenRouter limita las cuentas nuevas a 20 peticiones por minuto. El repo ya espera entre llamadas para no llegar; si aun así te pasa, baja `MAX_REQUESTS_PER_MINUTE` en `model_effort_times_variables.py`.
+- **Error `429`**: OpenRouter limita las cuentas nuevas a 20 peticiones por minuto. El repo ya espera entre llamadas para no llegar; si aun así te pasa, baja `MAX_REQUESTS_PER_MINUTE` en `shared/settings.py`.
 - **No se puede escribir el CSV**: ciérralo en Excel y repite el comando.
 - **«No experiment starting with...»**: ese experimento no se ha lanzado todavía con ese dataset, o falta `--dataset` en el comando.
 
@@ -231,13 +248,19 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmi
 
 - **`data/`** contiene las reclamaciones, las pólizas y las respuestas del tramitador.
 - **`experiments/`** contiene una carpeta por experimento y los comandos para comparar.
-  - Dentro de cada experimento, `common.py` tiene el agente y la puntuación, y `run_langsmith.py` lo lanza. El 3 tiene además `memory.py`, que prepara la memoria, y `show_memory.py`, que la enseña.
-  - `model_effort_times_variables.py` tiene los ajustes: modelos, repeticiones y número de claims.
-  - `claims_dataset.py` carga los claims del dataset elegido.
-- **[NOTAS.md](NOTAS.md)** recoge lo que hemos aprendido hasta ahora con los experimentos.
+  - Cada carpeta tiene un `run_langsmith.py` corto, con solo lo que hace distinto a ese experimento. La 3 tiene además `memory.py`, que prepara la memoria, y `show_memory.py`, que la enseña.
+  - `shared/` contiene lo que usan todos:
+    - `settings.py`: los ajustes (modelos, repeticiones, número de claims y dataset por defecto). Es el que más vas a tocar.
+    - `claims.py`: carga los claims del dataset elegido.
+    - `prompts.py` y `tools.py`: las instrucciones y las herramientas de los agentes. `payout_calculator.py` tiene las reglas de la calculadora.
+    - `model.py` y `agent.py`: la llamada al modelo y la ejecución del agente en un claim.
+    - `scoring.py` y `reports.py`: las notas y lo que ves al terminar.
+    - `langsmith_run.py`: sube los claims, lanza el experimento y lo puntúa.
 
 ## Crear tu propio experimento
 
 Copia la carpeta del experimento más parecido y cambia **una sola cosa**. Si cambias varias a la vez, no sabrás cuál causó la diferencia. El nombre que le pongas a la carpeta, sin espacios, será el del experimento en los comandos y en LangSmith.
+
+Haz el cambio dentro de tu carpeta, no en `shared/`: lo que cambies ahí afecta a todos los experimentos. Si cambias algo que influye en las respuestas, como las instrucciones o una herramienta, vuelve a lanzarlos antes de compararlos.
 
 Un buen orden de trabajo es empezar por lo más simple, añadir piezas con el modelo siempre fijo y dejar para el final la prueba con varios modelos.

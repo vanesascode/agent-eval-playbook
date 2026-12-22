@@ -8,7 +8,9 @@ dependencies = [
     "langchain-mcp-adapters>=0.3.2",
     "langchain-openai>=1.6.2",
     "langsmith>=0.16.12",
+    "openai>=3.68.0",
     "pandas>=3.0.6",
     "plotly>=7.1.0",
+    "pydantic>=2.14.4",
     "python-dotenv>=1.2.3",
 ]
