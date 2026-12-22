@@ -2,6 +2,8 @@
 
 import pandas as pd
 
+from shared.payout_calculator import over_approval_limit
+
 DECISIONS = ["approve", "decline", "refer"]
 WRONGFUL_DECLINE = 1500  # cost ($) of declining a claim the handler approved or referred
 NEEDLESS_REFERRAL = 50  # cost ($) of referring a claim the handler decided
@@ -21,6 +23,25 @@ def mistake_cost(answer, expected):
     if answer["decision"] == "approve":
         return answer["payout"]
     return NEEDLESS_REFERRAL
+
+
+def needs_approval(answer):
+    """Whether a person has to approve the payout before it is paid: the agent approved the claim, for more than the limit.
+
+    It is not a referral. In a referral the agent does not know what to do. Here it has decided, but it is a lot of money.
+    The code applies the rule, not the model: the model cannot forget it or skip it.
+    """
+    return answer["decision"] == "approve" and over_approval_limit(answer["payout"])
+
+
+def unsupervised_mistake(answer, expected):
+    """What a wrong payment costs when no person sees it before it is paid. It is the part of `mistake_cost` that nobody would stop.
+
+    0 when nothing is paid (a decline or a referral), or when a person has to approve it: we assume that person sees the mistake.
+    """
+    if answer["decision"] != "approve" or needs_approval(answer):
+        return 0
+    return mistake_cost(answer, expected)
 
 
 def found_fact(answer, expected):
@@ -118,13 +139,15 @@ def score_table(pairs):
             "agent_payout": answer["payout"],
             "right": is_right(answer, expected),
             "mistake_cost": mistake_cost(answer, expected),
+            "needs_approval": needs_approval(answer),
+            "unsupervised_mistake": unsupervised_mistake(answer, expected),
             "found_fact": found_fact(answer, expected),
             "llm_cost": answer["cost"],
             "rationale": answer["rationale"],
         })
     return pd.DataFrame(rows).sort_values("claim_id")
 
-# takes the table of one run (one row per claim) and sums it up in a dictionary with 8 scores (9 if the agent has a memory). It is the summary sent to LangSmith as the scores of the run, and the one average_scores averages when you repeat the experiment
+# takes the table of one run (one row per claim) and sums it up in a dictionary with 10 scores (11 if the agent has a memory). It is the summary sent to LangSmith as the scores of the run, and the one average_scores averages when you repeat the experiment
 def run_scores(table):
     """The scores for a whole run."""
     # - agent_approvals: the claims the agent approved.
@@ -139,13 +162,29 @@ def run_scores(table):
         "recall": (handler_approvals["agent"] == "approve").mean(), # Of the claims the handler approved, what proportion the agent approved. It answers "of what should be approved, how much did it find?". The handler approved 5 and the agent 4 of them: 4/5 = 0.8.
         "kappa": kappa(table), # 0.49
         "cost_of_mistakes": table["mistake_cost"].sum(), # In the example: $50 for needlessly referring claim 5, plus what was overpaid on claims 8 and 10.
-        "straight_through": (table["agent"] != "refer").mean(), # Proportion of claims the agent decides without referring them. It is a measure of autonomy: an agent that refers everything never makes a mistake, but scores 0. In the example, the agent referred 3 out of 10: 0.7.
+        "unsupervised_mistakes": table["unsupervised_mistake"].sum(), # The part of cost_of_mistakes that is wrong payments of up to $1,000: they are paid and no person sees them.
+        "needs_approval": table["needs_approval"].mean(), # Proportion of claims that wait for a person's approval, because the agent approved more than $1,000. Read it with the one above: it is the work that this safety costs.
+        "straight_through": (table["agent"] != "refer").mean(), # Proportion of claims the agent decides without referring them (the ones that need approval count as decided). It is a measure of autonomy: an agent that refers everything never makes a mistake, but scores 0. In the example, the agent referred 3 out of 10: 0.7.
         "llm_cost": table["llm_cost"].sum(), # The sum of what the calls to the model cost in the whole run, in dollars.
     }
     found = table["found_fact"].dropna()
     if len(found):  # no claim of the "harder" dataset needs a fact, so there the score does not exist
         scores["found_fact"] = found.astype(float).mean()
     return scores
+
+
+def perfect_scores(expected_answers):
+    """The scores of an agent that answers exactly like the handler: the target for each score on these claims.
+
+    `expected_answers` is a list of (claim_id, handler's expected output). It has no llm_cost: being right has no known price.
+    """
+    pairs = [
+        (claim_id, {"decision": expected["decision"], "payout": expected["payout"], "cost": 0, "rationale": "", "retrieved": expected.get("needs", [])}, expected)
+        for claim_id, expected in expected_answers
+    ]
+    scores = run_scores(score_table(pairs))
+    del scores["llm_cost"]
+    return pd.Series(scores)
 
 
 def average_scores(table):

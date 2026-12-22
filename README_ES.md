@@ -139,8 +139,62 @@ Las demás ayudan a entender por qué falla:
 | `precision` | Cuando aprueba, ¿hace bien en aprobar? |
 | `recall` | De lo que había que aprobar, ¿cuánto aprueba? |
 | `kappa` | ¿Acierta más de lo que acertaría por azar? 1 es perfecto y 0 es como el azar. |
-| `straight_through` | ¿Qué parte de los claims resuelve sin pasarlos a una persona? |
+| `straight_through` | ¿Qué parte de los claims decide sin usar `refer`? |
+| `needs_approval` | ¿Qué parte de los claims tiene que firmar una persona antes de pagar? |
+| `unsupervised_mistakes` | ¿Cuánto dinero pagaría mal sin que nadie lo revise? |
 | `found_fact` | ¿Encontró en su memoria el dato que necesitaba? Solo sale en el experimento 3 con `even-harder`. |
+
+### Qué nota es buena
+
+| Nota | De… a… | Mejor | Por qué |
+| --- | --- | --- | --- |
+| `accuracy` | 0 a 1 | Alta | Cada acierto es un claim que nadie tiene que corregir. |
+| `decision_accuracy` | 0 a 1 | Alta | Nunca es menor que `accuracy`. Si es mucho mayor, el agente decide bien pero calcula mal los importes. |
+| `precision` | 0 a 1 | Alta | Si es baja, paga claims que no debería. |
+| `recall` | 0 a 1 | Alta | Si es baja, deja sin pagar a clientes con derecho. Mírala junto a `precision`: aprobarlo todo da un `recall` de 1. |
+| `kappa` | -1 a 1 | Alta | 1 es perfecto, 0 es como el azar y por debajo de 0 es peor que el azar. |
+| `cost_of_mistakes` | 0 $ en adelante | Baja | Es dinero perdido. |
+| `unsupervised_mistakes` | 0 $ hasta `cost_of_mistakes` | Baja | Se paga antes de que alguien pueda pararlo. |
+| `needs_approval` | 0 a 1 | Cerca del agente perfecto | Más alta es más trabajo para las personas; más baja puede ser que no aprobó claims que debía. |
+| `straight_through` | 0 a 1 | Cerca del agente perfecto | Más baja, pasa trabajo que podía hacer. Más alta, decide claims que debía pasar a una persona. |
+| `found_fact` | 0 a 1 | Alta | Sin el dato, el agente solo puede adivinar. |
+| `llm_cost` | 0 $ en adelante | Baja | Solo entre agentes que aciertan parecido: uno barato que se equivoca sale caro. |
+
+`cost_of_mistakes`, `unsupervised_mistakes` y `llm_cost` son sumas: compara solo lanzamientos con el mismo número de claims.
+
+**El agente perfecto** es el que acertaría todo. Sirve de meta para las dos notas en las que lo ideal no es ni el máximo ni el mínimo. Con los 25 claims sacaría:
+
+| Dataset | `needs_approval` | `straight_through` |
+| --- | --- | --- |
+| `harder` | 0.48 | 0.76 |
+| `even-harder` | 0.20 | 0.92 |
+
+No hace falta que te lo aprendas: al comparar, sale en la fila `(perfect agent)`, y debajo de la tabla se explica cada nota.
+
+### Los pagos de más de 1.000 $ necesitan una firma
+
+En una aseguradora real, un agente no debería pagar mucho dinero sin que nadie lo mire. Por eso todos los experimentos siguen la misma regla: si el agente aprueba más de 1.000 $, una persona tiene que firmarlo antes de pagar. No es lo mismo que `refer`:
+
+| Qué pasa | Qué se hace | Quién lo elige |
+| --- | --- | --- |
+| El agente lo tiene claro y son 1.000 $ o menos | Se paga | El agente |
+| El agente lo tiene claro, pero son más de 1.000 $ | Una persona revisa y firma | El código, siempre |
+| El agente no sabe qué hacer (`refer`) | Una persona lo decide | El agente |
+| El seguro no lo cubre (`decline`) | Se rechaza | El agente |
+
+La regla la aplica el código y no el modelo, que podría olvidarla. Aquí no hay nadie firmando: el experimento solo marca qué claims lo necesitarían. La respuesta del agente sigue siendo `approve` con su importe, así que las demás notas no cambian.
+
+De ahí salen dos notas que conviene leer juntas. **`unsupervised_mistakes`** es la parte de `cost_of_mistakes` que nadie vería a tiempo: los pagos equivocados de 1.000 $ o menos. **`needs_approval`** es el trabajo que cuesta esa seguridad. Por ejemplo, con estos errores:
+
+| Error del agente | `cost_of_mistakes` | `unsupervised_mistakes` |
+| --- | --- | --- |
+| Paga 1.836 $ en vez de 1.336 $ | 500 $ | 0 $, lo ve quien firma |
+| Paga 400 $ y había que rechazar | 400 $ | 400 $, no lo ve nadie |
+| Usa `refer` en un caso que estaba claro | 50 $ | 0 $, no se paga nada |
+
+Suponemos que quien firma se da cuenta del error, y en la vida real no siempre pasa. El límite es `APPROVAL_LIMIT`, en `shared/payout_calculator.py`.
+
+### Cuántas veces lanzarlo
 
 El mismo modelo puede responder distinto cada vez, así que no te fíes de una sola ejecución ni de 5 claims. Para sacar conclusiones, usa `TINY = False` y `N_TIMES = 3`.
 
@@ -252,9 +306,9 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmi
   - `shared/` contiene lo que usan todos:
     - `settings.py`: los ajustes (modelos, repeticiones, número de claims y dataset por defecto). Es el que más vas a tocar.
     - `claims.py`: carga los claims del dataset elegido.
-    - `prompts.py` y `tools.py`: las instrucciones y las herramientas de los agentes. `payout_calculator.py` tiene las reglas de la calculadora.
+    - `prompts.py` y `tools.py`: las instrucciones y las herramientas de los agentes. `payout_calculator.py` tiene las reglas de la calculadora y el límite a partir del cual hace falta una firma.
     - `model.py` y `agent.py`: la llamada al modelo y la ejecución del agente en un claim.
-    - `scoring.py` y `reports.py`: las notas y lo que ves al terminar.
+    - `scoring.py` y `reports.py`: las notas y lo que ves al terminar. `score_guide.py` explica cada nota.
     - `langsmith_run.py`: sube los claims, lanza el experimento y lo puntúa.
 
 ## Crear tu propio experimento

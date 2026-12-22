@@ -139,8 +139,62 @@ The others help you understand why it fails:
 | `precision` | When it approves, is it right to approve? |
 | `recall` | Of the claims that should be approved, how many does it approve? |
 | `kappa` | Does it do better than chance? 1 is perfect and 0 is the same as chance. |
-| `straight_through` | What share of the claims does it settle without passing them to a person? |
+| `straight_through` | What share of the claims does it decide without using `refer`? |
+| `needs_approval` | What share of the claims does a person have to approve before they are paid? |
+| `unsupervised_mistakes` | How much money would it pay wrong with nobody checking? |
 | `found_fact` | Did it find the fact it needed in its memory? Only appears in experiment 3 with `even-harder`. |
+
+### What a good score looks like
+
+| Score | From… to… | Better | Why |
+| --- | --- | --- | --- |
+| `accuracy` | 0 to 1 | High | Each claim it gets right is one that nobody has to correct. |
+| `decision_accuracy` | 0 to 1 | High | It is never below `accuracy`. If it is far above it, the agent decides well but works out the amounts badly. |
+| `precision` | 0 to 1 | High | If it is low, it pays claims it shouldn't. |
+| `recall` | 0 to 1 | High | If it is low, customers who should be paid are not. Read it with `precision`: approving everything gives a `recall` of 1. |
+| `kappa` | -1 to 1 | High | 1 is perfect, 0 is the same as chance and below 0 is worse than chance. |
+| `cost_of_mistakes` | $0 and up | Low | It is money lost. |
+| `unsupervised_mistakes` | $0 up to `cost_of_mistakes` | Low | It is paid before anyone can stop it. |
+| `needs_approval` | 0 to 1 | Close to the perfect agent | Higher is more work for people; lower can mean that it didn't approve claims it should have. |
+| `straight_through` | 0 to 1 | Close to the perfect agent | Lower, it passes on work it could do. Higher, it decides claims it should have passed to a person. |
+| `found_fact` | 0 to 1 | High | Without the fact, the agent can only guess. |
+| `llm_cost` | $0 and up | Low | Only between agents that are right about as often: a cheap one that makes mistakes ends up expensive. |
+
+`cost_of_mistakes`, `unsupervised_mistakes` and `llm_cost` are sums: only compare runs with the same number of claims.
+
+**The perfect agent** is one that gets everything right. It is the target for the two scores where the ideal is neither the highest nor the lowest value. With the 25 claims it would get:
+
+| Dataset | `needs_approval` | `straight_through` |
+| --- | --- | --- |
+| `harder` | 0.48 | 0.76 |
+| `even-harder` | 0.20 | 0.92 |
+
+There's no need to memorise this: when you compare, it is in the `(perfect agent)` row, and each score is explained below the table.
+
+### Payouts over $1,000 need a person's approval
+
+In a real insurance company, an agent shouldn't pay out a lot of money without anyone looking. So every experiment follows the same rule: if the agent approves more than $1,000, a person has to approve it before it is paid. It isn't the same as `refer`:
+
+| What happens | What is done | Who chooses it |
+| --- | --- | --- |
+| The agent is sure and it's $1,000 or less | It is paid | The agent |
+| The agent is sure, but it's more than $1,000 | A person reviews and approves it | The code, always |
+| The agent doesn't know what to do (`refer`) | A person decides | The agent |
+| The policy doesn't cover it (`decline`) | It is declined | The agent |
+
+The code applies the rule, not the model, which could forget it. Nobody is approving anything here: the experiment only marks which claims would need it. The agent's answer is still `approve` with its amount, so the other scores don't change.
+
+Two scores come from this, and they are best read together. **`unsupervised_mistakes`** is the part of `cost_of_mistakes` that nobody would see in time: the wrong payments of $1,000 or less. **`needs_approval`** is the work that this safety costs. For example, with these mistakes:
+
+| The agent's mistake | `cost_of_mistakes` | `unsupervised_mistakes` |
+| --- | --- | --- |
+| It pays $1,836 instead of $1,336 | $500 | $0, the person who approves it sees it |
+| It pays $400 on a claim to decline | $400 | $400, nobody sees it |
+| It uses `refer` on a clear case | $50 | $0, nothing is paid |
+
+We assume that the person notices the mistake, and in real life that doesn't always happen. The limit is `APPROVAL_LIMIT`, in `shared/payout_calculator.py`.
+
+### How many times to run it
 
 The same model can answer differently each time, so don't trust a single run, or 5 claims. To draw conclusions, use `TINY = False` and `N_TIMES = 3`.
 
@@ -252,9 +306,9 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmi
   - `shared/` holds what they all use:
     - `settings.py`: the settings (models, repetitions, number of claims and default dataset). It's the one you'll change the most.
     - `claims.py`: loads the claims of the chosen dataset.
-    - `prompts.py` and `tools.py`: the agents' instructions and tools. `payout_calculator.py` has the calculator's rules.
+    - `prompts.py` and `tools.py`: the agents' instructions and tools. `payout_calculator.py` has the calculator's rules and the limit above which a person has to approve.
     - `model.py` and `agent.py`: the call to the model, and running the agent on a claim.
-    - `scoring.py` and `reports.py`: the scores and what you see at the end.
+    - `scoring.py` and `reports.py`: the scores and what you see at the end. `score_guide.py` explains each score.
     - `langsmith_run.py`: uploads the claims, runs the experiment and scores it.
 
 ## Create your own experiment

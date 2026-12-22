@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
 from shared.langsmith_run import run_experiment  # noqa: E402
 from shared.model import build_llm, call_cost, waited_so_far  # noqa: E402
 from shared.prompts import make_system_prompt, make_user_prompt  # noqa: E402
+from shared.reports import show_answer  # noqa: E402
 
 
 class ClaimDecision(BaseModel):
@@ -75,7 +76,7 @@ def decide(claim): # AGENT_ACTION
 
     if answer is None:
         raise RuntimeError(f"{claim['claim_id']}: no usable reply after 3 tries ({type(last_error).__name__})") from last_error
-    print(f"{claim['claim_id']}: {answer['decision']} ${answer['payout']:,.2f}")
+    show_answer(claim["claim_id"], answer)
     return {**answer, "cost": cost, "seconds": round(seconds, 2), "format_errors": format_errors}
 
 
