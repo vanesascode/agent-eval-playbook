@@ -5,8 +5,8 @@ requires-python = ">=3.12"
 dependencies = [
     "grandalf>=0.8",
     "langchain>=1.4.2",
+    "langchain-mcp-adapters>=0.3.2",
     "langchain-openai>=1.6.2",
-    "langfuse>=4.16.0",
     "langsmith>=0.16.12",
     "pandas>=3.0.6",
     "plotly>=7.1.0",

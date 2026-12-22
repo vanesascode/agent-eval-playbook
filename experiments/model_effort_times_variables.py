@@ -10,19 +10,23 @@ call, and `call_cost` adds it up. Reasoning effort: none, low, medium, high, xhi
 
 TINY and N_TIMES are below the models. All the experiments read them from here.
 
-The experiment name always has the model and the effort in it (for example `Payout-tool-openai-gpt-6-luna-high`), so
-you can tell the experiments apart at a glance in the platform. LangSmith adds a random suffix at the end.
+The experiment name is its folder, the model and the effort (for example `2-agent_2_tools-openai-gpt-6-luna-high`), so
+you can tell the experiments apart at a glance in LangSmith. LangSmith adds a random suffix at the end.
 """
 
 import os
 import time
+from pathlib import Path
 
 from langchain_core.rate_limiters import InMemoryRateLimiter
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
-TINY = False  # True = only 5 claims, for a quicker/cheaper run; False = the 25
-N_TIMES = 3  # how many times the experiment is repeated (each repetition is one experiment in the platform)
+TINY = True  # True = only 5 claims, for a quicker/cheaper run; False = the 25
+N_TIMES = 1  # how many times the experiment is repeated (each repetition is one experiment in LangSmith)
+
+# The claims used when a script is run without --dataset: "harder" or "even-harder" (the list is in claims_dataset.py).
+DEFAULT_DATASET = "even-harder"
 
 # ---------------------------------------------------------------------------
 # LÍMITE DE PETICIONES POR MINUTO (por qué existe todo lo que sigue)
@@ -67,9 +71,9 @@ MODEL = _entry["model"]
 REASONING_EFFORT = _entry["effort"]
 
 
-def experiment_name(base):
-    """The name of the experiment: `base`, then the model and the effort, for example `Single-call-openai-gpt-6-luna-none`."""
-    return f"{base}-{MODEL.replace('/', '-')}-{REASONING_EFFORT}"
+def experiment_name(script):
+    """The name of the experiment in LangSmith: the folder of the script (pass `__file__`), then the model and the effort, for example `0-llm_call-openai-gpt-6-luna-none`."""
+    return f"{Path(script).resolve().parent.name}-{MODEL.replace('/', '-')}-{REASONING_EFFORT}"
 
 
 def call_cost(messages):
@@ -101,6 +105,14 @@ class TimedRateLimiter(InMemoryRateLimiter):
         start = time.monotonic()
         try:
             return super().acquire(blocking=blocking)
+        finally:
+            self.waited += time.monotonic() - start
+
+    async def aacquire(self, *, blocking=True):
+        # Lo mismo para las llamadas asíncronas (ainvoke), que son las del experimento 3.
+        start = time.monotonic()
+        try:
+            return await super().aacquire(blocking=blocking)
         finally:
             self.waited += time.monotonic() - start
 

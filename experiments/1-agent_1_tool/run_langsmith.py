@@ -1,50 +1,44 @@
 """Experiment 1: the baseline, with LangSmith.
 
-Same experiment as run_langfuse.py, with LangSmith in place of Langfuse. Everything that
-does not depend on the platform (data, agent, scoring, views) lives in common.py. What is left here:
+The data, the agent, the scoring and the views live in common.py. What is left here is the LangSmith part:
 
   1. Upload the claims to LangSmith as a dataset (inputs = claim, outputs = handler's decision).
   2. `client.evaluate` runs the agent on every example (the "target"),
      then scores each example (evaluator) and the whole run (summary evaluator).
-
-Langfuse -> LangSmith, side by side:
-  langfuse.run_experiment(task, evaluators, run_evaluators)  ->  client.evaluate(target, evaluators, summary_evaluators)
-  Evaluation(name, value)                                    ->  {"key": name, "score": value}
-  CallbackHandler passed in the config                       ->  LANGSMITH_TRACING=true (LangChain traces itself)
-  create_dataset_item(id, input, expected_output)            ->  create_examples(inputs, outputs, id)
 
 Run it with:  uv run python run_langsmith.py
 """
 
 import datetime
 import os
-import uuid
 
 import pandas as pd
 from langsmith import Client
 
 from common import (
     DATASET, # nombre del dataset
+    DATASET_DESCRIPTION,
     N_TIMES, # número de veces que se corre el experimento
     MODEL,
     REASONING_EFFORT,
     TINY, # si se corre solo con los claims tiny
     baseline_agent, # el agente baseline con create_agent(llm, tools, system_message)
     claims, # la lista de casos particulares a analizar
-    claims_overview,
     decide,
-    experiment_name, # la función que ejecuta el agente baseline sobre un claim
+    experiment_name, # el nombre del experimento en LangSmith: carpeta, modelo y nivel
     expected_output,
     is_right,
     is_tiny,
     mistake_cost,
     recorded,
+    reject_other_arguments,
     run_scores,
     score_table,
+    show_claims_to_run,
     show_report,
 )
 
-# LangChain sends a trace of every call to LangSmith when this is set (no callback handler needed).
+# LangChain sends a trace of every call to LangSmith when this is set.
 os.environ.setdefault("LANGSMITH_TRACING", "true")
 client = Client()  # reads LANGSMITH_API_KEY (and LANGSMITH_ENDPOINT, if not the US cloud) from the environment
 
@@ -83,22 +77,21 @@ def score_run(runs, examples):
 def upload_dataset():
     """Upload the claims as a LangSmith dataset. Only the examples that are not in the dataset yet are created."""
     if not client.has_dataset(dataset_name=DATASET):
-        client.create_dataset(DATASET, description="Harder claims with the handlers' decisions")
-    # create_examples fails with a 409 Conflict if an example id already exists, so we only send the missing ones.
-    existing_ids = {example.id for example in client.list_examples(dataset_name=DATASET)}
+        client.create_dataset(DATASET, description=DATASET_DESCRIPTION)
+    # Claims are recognised by claim_id. LangSmith picks the example ids: it never lets the id of a deleted example be used again.
+    uploaded = {example.metadata["claim_id"] for example in client.list_examples(dataset_name=DATASET)}
     new_examples = [
         {
-            "id": uuid.uuid5(uuid.NAMESPACE_URL, claim["claim_id"]),  # LangSmith ids must be UUIDs
             "inputs": {"claim": claim},
             "outputs": expected_output(claim),
             "metadata": {"claim_id": claim["claim_id"], "tiny": is_tiny(claim)},
         }
         for claim in claims
-        if uuid.uuid5(uuid.NAMESPACE_URL, claim["claim_id"]) not in existing_ids
+        if claim["claim_id"] not in uploaded
     ]
     if new_examples:
         client.create_examples(dataset_name=DATASET, examples=new_examples)
-    print(f"Dataset {DATASET}: {len(existing_ids)} examples already there, {len(new_examples)} uploaded")
+        print(f"Uploaded the {len(new_examples)} claims of {DATASET} that were not in LangSmith yet (always the whole dataset, also with TINY)")
 
 
 def run_baseline(): # RUN_EXPERIMENT
@@ -106,7 +99,6 @@ def run_baseline(): # RUN_EXPERIMENT
     upload_dataset()
     all_examples = list(client.list_examples(dataset_name=DATASET))
     examples = [example for example in all_examples if example.metadata["tiny"]] if TINY else all_examples
-    print(f"Running {len(examples)} of the {len(all_examples)} claims")
 
     tables = []
     # One tag for the N_TIMES experiments of this launch, so compare_experiments_from_langsmith.py --models can group them.
@@ -118,7 +110,7 @@ def run_baseline(): # RUN_EXPERIMENT
             data=examples,
             evaluators=[score_claim],
             summary_evaluators=[score_run],
-            experiment_prefix=experiment_name("Baseline"),
+            experiment_prefix=experiment_name(__file__),
             metadata={"model": MODEL, "reasoning": REASONING_EFFORT, "technique": "Agent + record_decision", "kind": "Agent", "batch": batch},
             description="The agent works out each payout itself",
             max_concurrency=1,  # one claim at a time: `recorded` is shared state
@@ -131,9 +123,10 @@ def run_baseline(): # RUN_EXPERIMENT
 
 
 if __name__ == "__main__":
+    reject_other_arguments()
     # lo primero que ocurre es que el agente baseline se carga y imprime el grafo
 
-    print(claims_overview()["decision"].value_counts()) # solo imprimimo una column de la tabla para ver cuántos casos hay de cada tipo de decisión:
+    show_claims_to_run()
 
     # decision
     # approve    14

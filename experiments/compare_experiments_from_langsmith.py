@@ -3,17 +3,18 @@
 # pero leyendo los resultados de LangSmith, porque cada experimento se ejecuta en un script distinto.
 #
 # Está en la carpeta experiments/ (fuera de cada experimento) porque sirve para cualquier experimento, presente o futuro, de cualquier carpeta.
-# Los experimentos tienen que compartir dataset (DATASET en common.py) para poder compararse.
+# Solo se comparan experimentos lanzados con el mismo dataset. Con --dataset se elige cuál (harder o even-harder);
+# sin él, DEFAULT_DATASET de model_effort_times_variables.py. Vale también con --models.
 #
-# Uso (desde experiments/):  uv run python compare_experiments_from_langsmith.py "Baseline" "Payout-tool"
-# Cada argumento es el nombre de un experimento: el prefijo (coge la ejecución más reciente)
+# Uso (desde experiments/):  uv run python compare_experiments_from_langsmith.py 1-agent_1_tool 2-agent_2_tools
+# Cada argumento es la carpeta de un experimento, sola o con el modelo y el nivel (coge la ejecución más reciente),
 # o el nombre completo, como en export_rationales_from_langsmith.py.
 #
 # Uso con --models:     uv run python compare_experiments_from_langsmith.py --models
 # Una fila por combinación de experimento, modelo y razonamiento. Salen dos tablas en la terminal (accuracy, cost_of_mistakes
 # y speed con una columna por repetición y otra de media; luego decision_acc y recall igual, y el resto de métricas) y
-# se guarda models_table.csv, en esta carpeta, con todas las columnas como números.
-# technique es LLM (una sola llamada al modelo) o Agent (modelo con tools en un bucle); experiment es el experimento concreto.
+# se guarda models_table_<dataset>.csv, en esta carpeta, con todas las columnas como números.
+# technique es LLM (una sola llamada al modelo) o Agent (modelo con tools en un bucle); experiment es la carpeta del experimento.
 # Lee los metadatos que cada experimento guarda al lanzarse (model, reasoning, technique, batch), coge el último
 # lanzamiento de cada combinación y promedia sus N_TIMES repeticiones. No hace falta pasar nombres.
 
@@ -26,11 +27,20 @@ import pandas as pd
 # La puntuación (run_scores, score_table) vive de momento en la carpeta del último experimento. Los nombres
 # de carpeta empiezan por un número y no se pueden importar como paquete, así que se añade la carpeta al
 # path de búsqueda de módulos. Las funciones de LangSmith están en export_rationales_from_langsmith.py, en esta misma carpeta.
-sys.path.insert(0, str(Path(__file__).parent / "2-agent_2_tools"))
+sys.path.insert(0, str(Path(__file__).parent / "3-agent_3_tools_rag"))
 
+from claims_dataset import DATASET_KEY
 from common import run_scores, score_table
 from model_effort_times_variables import MODELS
-from export_rationales_from_langsmith import DATASET, client, experiment_answers, fetch_runs, find_experiment
+from export_rationales_from_langsmith import (
+    DATASET,
+    client,
+    experiment_answers,
+    fetch_runs,
+    find_experiment,
+    folder_of,
+    names_from_command_line,
+)
 
 
 def compare(names):
@@ -117,7 +127,7 @@ def models_tables():
             continue  # experimentos anteriores a esta tabla, sin metadatos
         # kind: LLM (una llamada al modelo) o Agent (modelo con tools en un bucle). Los experimentos anteriores no lo guardaron: se deduce del nombre.
         kind = meta.get("kind") or ("Agent" if meta["technique"].startswith("Agent") else "LLM")
-        key = (kind, meta["technique"], meta["model"], meta["reasoning"])
+        key = (kind, folder_of(project.name, meta["model"], meta["reasoning"]), meta["model"], meta["reasoning"])
         launches.setdefault(key, {}).setdefault(meta["batch"], []).append(project)
     if not launches:
         raise SystemExit("No experiments with metadata yet: run one of the run_langsmith.py scripts first")
@@ -130,7 +140,7 @@ def models_tables():
     order = {(entry["model"], entry["effort"]): position for position, entry in enumerate(MODELS)}
     def row_order(key):
         kind, experiment, model, reasoning = key
-        return (kind, experiment, order.get((model, reasoning), len(MODELS)), model, reasoning)
+        return (experiment, kind, order.get((model, reasoning), len(MODELS)), model, reasoning)
 
     results = {
         key: launch_numbers(latest[key], runs_by_project, examples_by_id, expected_by_claim)
@@ -180,6 +190,7 @@ def models_tables():
             "precision": round(mean["precision"], 3),
             "kappa": round(mean["kappa"], 3),
             "straight_through": round(mean["straight_through"], 3),
+            "found_fact": round(mean["found_fact"], 3) if "found_fact" in mean else "-",
             "llm_cost": round(mean["llm_cost"], 4),
             "format_errors": sum(column("format_errors")),
             "failed": failed,
@@ -198,6 +209,7 @@ def models_tables():
             "precision": round(mean["precision"], 3),
             "kappa": round(mean["kappa"], 3),
             "straight_through": round(mean["straight_through"], 3),
+            "found_fact": round(mean["found_fact"], 3) if "found_fact" in mean else None,
             "llm_cost": round(mean["llm_cost"], 4),
             "format_errors": sum(column("format_errors")),
             "runs": len(repetitions),
@@ -208,15 +220,17 @@ def models_tables():
 
 
 if __name__ == "__main__":
-    names = sys.argv[1:]
+    names = names_from_command_line()  # --dataset is not here: claims_dataset.py has already taken it out
+    print(f"Dataset: {DATASET}")
     if names == ["--models"]:
         first, second, csv = models_tables()
         print("Latest launch of each combination, one column for each repetition and one for the average (avg). speed is seconds a claim; llm_cost is what the whole queue costs once.\n")
         print(first.to_string())
         print("\ndecision_acc: decisions right (out of the claims). recall: the handler's approvals the model also approved (out of the handler's approvals).")
-        print("format_errors: unusable replies (bad JSON...) that had to be asked again, summed over the repetitions. failed: claims with no usable answer after 3 tries; they are not scored.\n")
+        print("format_errors: unusable replies (bad JSON...) that had to be asked again, summed over the repetitions. failed: claims with no usable answer after 3 tries; they are not scored.")
+        print("found_fact: how often the agent's searches brought back the fact the claim needed (- when the agent has no memory or no claim needs a fact).\n")
         print(second.to_string())
-        output = Path(__file__).parent / "models_table.csv"
+        output = Path(__file__).parent / f"models_table_{DATASET_KEY}.csv"
         try:
             csv.to_csv(output, index=False, encoding="utf-8-sig")  # utf-8-sig: Excel opens it with the right accents
         except PermissionError:
@@ -224,5 +238,5 @@ if __name__ == "__main__":
         print(f"\nAll the columns, as numbers, saved in {output}")
         raise SystemExit
     if len(names) < 2:
-        raise SystemExit('Pass at least two experiment names, for example: "Baseline" "Payout-tool", or --models')
+        raise SystemExit('Pass at least two experiment names, for example: 1-agent_1_tool 2-agent_2_tools, or --models')
     print(compare(names).to_string())

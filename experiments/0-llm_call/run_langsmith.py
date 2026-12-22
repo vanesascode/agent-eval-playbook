@@ -1,18 +1,17 @@
 import datetime
 import os
-import uuid
 
 import pandas as pd
 from langsmith import Client
 
 from common import (
     DATASET,
+    DATASET_DESCRIPTION,
     N_TIMES,
     MODEL,
     REASONING_EFFORT,
     TINY,
     claims,
-    claims_overview,
     decide,
     expected_output,
     is_right,
@@ -20,8 +19,10 @@ from common import (
     mistake_cost,
     experiment_name,
     single_call,
+    reject_other_arguments,
     run_scores,
     score_table,
+    show_claims_to_run,
     show_report,
 )
 
@@ -62,21 +63,21 @@ def score_run(runs, examples): # SCORE_RUN
 def upload_dataset():
     """Upload the claims as a LangSmith dataset. Only the examples that are not in the dataset yet are created."""
     if not client.has_dataset(dataset_name=DATASET):
-        client.create_dataset(DATASET, description="Harder claims with the handlers' decisions")
-    existing_ids = {example.id for example in client.list_examples(dataset_name=DATASET)}
+        client.create_dataset(DATASET, description=DATASET_DESCRIPTION)
+    # Claims are recognised by claim_id. LangSmith picks the example ids: it never lets the id of a deleted example be used again.
+    uploaded = {example.metadata["claim_id"] for example in client.list_examples(dataset_name=DATASET)}
     new_examples = [
         {
-            "id": uuid.uuid5(uuid.NAMESPACE_URL, claim["claim_id"]),
             "inputs": {"claim": claim},
             "outputs": expected_output(claim),
             "metadata": {"claim_id": claim["claim_id"], "tiny": is_tiny(claim)},
         }
         for claim in claims
-        if uuid.uuid5(uuid.NAMESPACE_URL, claim["claim_id"]) not in existing_ids
+        if claim["claim_id"] not in uploaded
     ]
     if new_examples:
         client.create_examples(dataset_name=DATASET, examples=new_examples)
-    print(f"Dataset {DATASET}: {len(existing_ids)} examples already there, {len(new_examples)} uploaded")
+        print(f"Uploaded the {len(new_examples)} claims of {DATASET} that were not in LangSmith yet (always the whole dataset, also with TINY)")
 
 
 def run_single_call():
@@ -84,7 +85,6 @@ def run_single_call():
     upload_dataset()
     all_examples = list(client.list_examples(dataset_name=DATASET))
     examples = [example for example in all_examples if example.metadata["tiny"]] if TINY else all_examples
-    print(f"Running {len(examples)} of the {len(all_examples)} claims")
 
     tables = []
     # One tag for the N_TIMES experiments of this launch, so compare_experiments_from_langsmith.py --models can group them.
@@ -95,7 +95,7 @@ def run_single_call():
             data=examples,
             evaluators=[score_claim],
             summary_evaluators=[score_run],
-            experiment_prefix=experiment_name("Single-call"),
+            experiment_prefix=experiment_name(__file__),
             metadata={"model": MODEL, "reasoning": REASONING_EFFORT, "technique": "Single call", "kind": "LLM", "batch": batch},
             description="One call to the model, with Structured Outputs: no agent and no tools",
             max_concurrency=1,
@@ -108,5 +108,6 @@ def run_single_call():
 
 
 if __name__ == "__main__":
-    print(claims_overview()["decision"].value_counts())
-    show_report(run_single_call(), experiment_name("Single-call"))
+    reject_other_arguments()
+    show_claims_to_run()
+    show_report(run_single_call(), experiment_name(__file__))

@@ -3,4 +3,5 @@
 __pycache__/
 .~lock.*
 rationales_*.csv
-models_table.csv
+models_table*.csv
+qdrant_data/

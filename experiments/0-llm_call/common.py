@@ -14,8 +14,21 @@ from pydantic import BaseModel, Field, ValidationError
 
 load_dotenv(override=True)
 
-# The model, the reasoning effort, TINY and N_TIMES are written once, in experiments/model_effort_times_variables.py.
+# The model, the reasoning effort, TINY and N_TIMES are written once, in experiments/model_effort_times_variables.py,
+# and the data (which dataset, its claims, the handlers' decisions) in experiments/claims_dataset.py.
 sys.path.insert(0, str(Path(__file__).parents[1]))
+from claims_dataset import (  # noqa: E402
+    DATASET,
+    DATASET_DESCRIPTION,
+    claims,
+    expected_output,
+    is_tiny,
+    labels,
+    policies,
+    policy_wording,
+    reject_other_arguments,
+    show_claims_to_run,
+)
 from model_effort_times_variables import (  # noqa: E402
     N_TIMES,
     TINY,
@@ -29,39 +42,9 @@ from model_effort_times_variables import (  # noqa: E402
 )
 
 
-DATA = Path(__file__).parents[2] / "data"
-DATASET = "harder-claims"
-
-
 DECISIONS = ["approve", "decline", "refer"]
 WRONGFUL_DECLINE = 1500
 NEEDLESS_REFERRAL = 50
-
-# ---------------------------------------------------------------------------
-# 1. The data
-# ---------------------------------------------------------------------------
-
-
-def load(name):
-    """Read one of the JSON files of the harder claims."""
-    return json.loads((DATA / "evals" / "harder" / name).read_text(encoding="utf-8"))
-
-
-claims = load("claims.json")
-labels = {decision["claim_id"]: decision for decision in load("decisions.json")}
-policies = {policy["policy_id"]: policy for policy in load("policies.json")}
-policy_wording = (DATA / "policy_wording.md").read_text(encoding="utf-8")
-
-
-def expected_output(claim):
-    """What goes in the dataset as the right answer for a claim: the handler's decision."""
-    label = labels[claim["claim_id"]]
-    return {"decision": label["decision"], "payout": label["payout"], "reason": label["reason"]}
-
-
-def is_tiny(claim):
-    """True for the 5 claims kept when TINY = True."""
-    return labels[claim["claim_id"]]["tiny"]
 
 # ---------------------------------------------------------------------------
 # 2. The agent
@@ -120,7 +103,7 @@ single_call = llm.with_structured_output(ClaimDecision, include_raw=True)
 SYSTEM_PROMPT = f"{INSTRUCTIONS}\n{policy_wording}\n"
 
 
-def decide(chain, claim, config=None): # AGENT_ACTION
+def decide(chain, claim): # AGENT_ACTION
     """Ask the model for its decision on one claim, with the cost, the seconds it took (without the waiting for the rate limit) and the unusable replies it needed."""
     messages = [("system", SYSTEM_PROMPT), ("user", make_user_prompt(claim))]
     answer, cost, seconds, format_errors = None, 0.0, 0.0, 0
@@ -139,7 +122,7 @@ def decide(chain, claim, config=None): # AGENT_ACTION
         # Cronómetro: hora y espera acumulada del limitador, para medir solo lo que tarda el modelo (columna `speed`).
         waited, start = waited_so_far(), time.time()
         try:
-            result = chain.invoke(messages, config=config)
+            result = chain.invoke(messages)
         except (ValidationError, LengthFinishReasonError, ContentFilterFinishReasonError) as error:
             # Tres formas de respuesta inutilizable: JSON mal formado (ValidationError), cortada por ser demasiado
             # larga (LengthFinishReasonError) o bloqueada por el filtro de contenido (ContentFilterFinishReasonError).

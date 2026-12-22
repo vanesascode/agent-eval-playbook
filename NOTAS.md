@@ -36,6 +36,6 @@ Se comparó la llamada única (`0-llm_call`) con el baseline (`1-agent_1_tool`) 
 - la frase extra del prompt del agente («Use your tools to record your decision»);
 - el ruido: 5 claims con 3 repeticiones.
 
-**Qué se vio en la llamada única.** Es más conservadora: `precision` 1.0 y `recall` 0.56. Cuando aprueba acierta, pero rechaza claims que el handler aprueba (CLM-1217, las tres veces). Un rechazo indebido pesa $1,500, y de ahí sale que `cost_of_mistakes` sea más del doble. Por qué lo rechaza no se ha mirado: habría que leer sus rationales con `export_rationales_from_langsmith.py Single-call`.
+**Qué se vio en la llamada única.** Es más conservadora: `precision` 1.0 y `recall` 0.56. Cuando aprueba acierta, pero rechaza claims que el handler aprueba (CLM-1217, las tres veces). Un rechazo indebido pesa $1,500, y de ahí sale que `cost_of_mistakes` sea más del doble. Por qué lo rechaza no se ha mirado: habría que leer sus rationales con `export_rationales_from_langsmith.py 0-llm_call`.
 
 **Idea pendiente: un experimento de control.** Repetir el baseline sin las dos reglas de la tool, que solo registre lo que el modelo diga. Si el acierto no cambia, las reglas no importan y la diferencia viene del bucle o del ruido. Cuesta unos céntimos. Es el patrón general: antes de atribuir una mejora a una pieza, quitarla y ver si la mejora sigue.

@@ -1,4 +1,4 @@
-"""Everything the baseline experiment does that does not depend on the platform (Langfuse or LangSmith).
+"""Everything the baseline experiment does, except talking to LangSmith.
 
   - the data: claims, handlers' decisions (labels), policy records, policy wording
   - the agent: prompt, `record_decision` tool, LLM
@@ -6,8 +6,8 @@
   - the scoring: is_right, mistake_cost, kappa, score_table, run_scores
   - the pandas / plotly views
 
-The platform files (run_langfuse.py / _langsmith.py) only add: the dataset upload,
-the call that runs the experiment, and the wrappers that adapt the scoring to each platform's API.
+run_langsmith.py only adds: the dataset upload, the call that runs the experiment,
+and the wrappers that adapt the scoring to LangSmith's API.
 """
 
 import json
@@ -26,8 +26,21 @@ from langchain_openai import ChatOpenAI
 
 load_dotenv(override=True)
 
-# The model, the reasoning effort, TINY and N_TIMES are written once, in experiments/model_effort_times_variables.py.
+# The model, the reasoning effort, TINY and N_TIMES are written once, in experiments/model_effort_times_variables.py,
+# and the data (which dataset, its claims, the handlers' decisions) in experiments/claims_dataset.py.
 sys.path.insert(0, str(Path(__file__).parents[1]))
+from claims_dataset import (  # noqa: E402
+    DATASET,
+    DATASET_DESCRIPTION,
+    claims,
+    expected_output,
+    is_tiny,
+    labels,
+    policies,
+    policy_wording,
+    reject_other_arguments,
+    show_claims_to_run,
+)
 from model_effort_times_variables import (  # noqa: E402
     N_TIMES,
     TINY,
@@ -40,9 +53,6 @@ from model_effort_times_variables import (  # noqa: E402
     waited_so_far,
 )
 
-DATA = Path(__file__).parents[2] / "data"
-DATASET = "harder-claims"
-
 
 DECISIONS = ["approve", "decline", "refer"]
 WRONGFUL_DECLINE = 1500  # cost ($) of declining a claim the handler approved or referred
@@ -50,29 +60,8 @@ NEEDLESS_REFERRAL = 50  # cost ($) of referring a claim the handler decided
 
 
 # ---------------------------------------------------------------------------
-# 1. The data
+# 1. The data (it is loaded in experiments/claims_dataset.py)
 # ---------------------------------------------------------------------------
-
-def load(name):
-    """Read one of the JSON files of the harder claims."""
-    return json.loads((DATA / "evals" / "harder" / name).read_text(encoding="utf-8"))
-
-
-claims = load("claims.json")
-labels = {decision["claim_id"]: decision for decision in load("decisions.json")}
-policies = {policy["policy_id"]: policy for policy in load("policies.json")}
-policy_wording = (DATA / "policy_wording.md").read_text(encoding="utf-8")
-
-
-def expected_output(claim):
-    """What goes in the dataset as the right answer for a claim: the handler's decision."""
-    label = labels[claim["claim_id"]]
-    return {"decision": label["decision"], "payout": label["payout"], "reason": label["reason"]}
-
-
-def is_tiny(claim):
-    """True for the 5 claims kept when TINY = True."""
-    return labels[claim["claim_id"]]["tiny"]
 
 
 def claims_overview():
@@ -106,8 +95,6 @@ Choose one decision:
 
 Use your tools to record your decision.
 """
-
-
 def make_user_prompt(claim):
     """The customer's policy record and the claim, as JSON."""
     policy = policies[claim["policy_id"]]
@@ -163,14 +150,11 @@ llm = ChatOpenAI(
 baseline_agent = create_agent(model=llm, tools=[record_decision], system_prompt=f"{INSTRUCTIONS}\n{policy_wording}\n") # AGENT
 print(f"\nBaseline agent graph:\n\n {baseline_agent.get_graph().draw_ascii()}")
 
-def decide(agent, claim, config=None): # AGENT_ACTION
-    """Run an agent on one claim and return its decision, with the cost of its model calls.
-
-    `config` is how a platform attaches tracing (Langfuse passes a callback handler; LangSmith passes nothing).
-    """
+def decide(agent, claim): # AGENT_ACTION
+    """Run an agent on one claim and return its decision, with the cost of its model calls."""
     # Cronómetro: anotamos la hora y cuánto había esperado ya el limitador, para medir solo lo que tarda el modelo.
     waited, start = waited_so_far(), time.time()
-    result = agent.invoke({"messages": [{"role": "user", "content": make_user_prompt(claim)}]}, config=config)
+    result = agent.invoke({"messages": [{"role": "user", "content": make_user_prompt(claim)}]})
     # Segundos totales menos lo que el limitador nos hizo esperar = lo que tardó de verdad el modelo (columna `speed`).
     seconds = time.time() - start - (waited_so_far() - waited)
     # If the agent never called record_decision, the claim would go to a handler: count it as a referral. - dict.get(k, d) devuelve recorded[k] si k está en el diccionario, o d si no está
@@ -274,8 +258,8 @@ def kappa(table):
 def score_table(pairs):
     """One row for each claim in a run: the agent's answer beside the handler's, with the scores.
 
-    `pairs` is a list of (claim_id, agent's output, handler's expected output). Each platform
-    builds it from its own result objects.
+    `pairs` is a list of (claim_id, agent's output, handler's expected output).
+    run_langsmith.py builds it from LangSmith's results.
     """
     rows = []
     for claim_id, answer, expected in pairs:
@@ -292,7 +276,7 @@ def score_table(pairs):
         })
     return pd.DataFrame(rows).sort_values("claim_id")
 
-# toma la tabla de una run (una fila por claim) y la resume en un diccionario con 8 métricas. Es el resumen que se manda a Langfuse y LangSmith como puntuaciones de la run, y el que average_scores promedia cuando repites el experimento
+# toma la tabla de una run (una fila por claim) y la resume en un diccionario con 8 métricas. Es el resumen que se manda a LangSmith como puntuaciones de la run, y el que average_scores promedia cuando repites el experimento
 def run_scores(table):
     """The scores for a whole run."""
     # - agent_approvals: los claims que el agente aprobó.
@@ -332,7 +316,7 @@ def show_confusion_matrix(table, title):
 
 def show_report(baseline_table):
     """Print and draw the results of the baseline."""
-    show_confusion_matrix(baseline_table, experiment_name("Baseline"))
+    show_confusion_matrix(baseline_table, experiment_name(__file__))
 
     print("\nClaims the baseline got wrong (decision or amount):")
     # The rationale column is left out: each one is a whole paragraph and it makes the table too wide for the terminal.

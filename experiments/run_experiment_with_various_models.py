@@ -4,7 +4,9 @@
 #
 # Uso (desde experiments/):  uv run python run_experiment_with_various_models.py 0-llm_call
 #                       uv run python run_experiment_with_various_models.py 2-agent_2_tools
+#                       uv run python run_experiment_with_various_models.py 3-agent_3_tools_rag --dataset even-harder
 # El argumento es la carpeta del experimento. Se corre su run_langsmith.py.
+# Con --dataset se elige el dataset (harder o even-harder); sin él, DEFAULT_DATASET de model_effort_times_variables.py.
 #
 # Se lanzan de uno en uno, no a la vez, para no chocar con los límites de peticiones de la API.
 # Los modelos y niveles de razonamiento están en model_effort_times_variables.py, en esta misma carpeta:
@@ -15,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from claims_dataset import DATASET_KEY
 from model_effort_times_variables import MODELS
 
 SCRIPT = "run_langsmith.py"
@@ -35,9 +38,9 @@ def run_all(folder):
             "REASONING_EFFORT": reasoning,
             "NO_PLOTS": "1",  # no abrir una pestaña del navegador con la matriz de confusión en cada lanzamiento
         }
-        print(f"\n=== {folder.name}: {model} at {reasoning} ===", flush=True)
+        print(f"\n=== {folder.name}: {model} at {reasoning}, dataset {DATASET_KEY} ===", flush=True)
         # check=False: si una combinación falla (por ejemplo, un esfuerzo que el modelo no admite), se sigue con las demás.
-        result = subprocess.run([sys.executable, script.name], cwd=folder, env=env)
+        result = subprocess.run([sys.executable, script.name, "--dataset", DATASET_KEY], cwd=folder, env=env)
         if result.returncode != 0:
             print(f"!! {model} at {reasoning} failed (exit code {result.returncode}), going on with the next one", flush=True)
 

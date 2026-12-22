@@ -7,13 +7,14 @@
 # Cada run apunta a su example con run.reference_example_id, y así los emparejamos.
 #
 # Está en la carpeta experiments/ (fuera de cada experimento) porque sirve para cualquier experimento, presente o futuro, de cualquier carpeta.
-# Los experimentos tienen que compartir dataset (DATASET en common.py).
+# Los experimentos tienen que ser del mismo dataset. Con --dataset se elige cuál (harder o even-harder);
+# sin él, DEFAULT_DATASET de model_effort_times_variables.py.
 #
-# Uso (desde experiments/):  uv run python export_rationales_from_langsmith.py "Payout-tool"
-#                       uv run python export_rationales_from_langsmith.py "Baseline" "Payout-tool"   (los dos, lado a lado)
-# Cada argumento puede ser un prefijo ("Payout-tool", coge la ejecución más reciente) o el nombre
-# completo ("Payout-tool-b0b83a5a", fija esa ejecución). Sin argumentos, lista los experimentos que hay.
-# El CSV se guarda en esta carpeta (experiments/), con los nombres pedidos en el suyo: rationales_Baseline_vs_Payout-tool.csv
+# Uso (desde experiments/):  uv run python export_rationales_from_langsmith.py 2-agent_2_tools
+#                       uv run python export_rationales_from_langsmith.py 1-agent_1_tool 2-agent_2_tools   (los dos, lado a lado)
+# Cada argumento puede ser la carpeta del experimento, sola o con el modelo y el nivel (coge la ejecución más reciente),
+# o el nombre completo (2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a, fija esa ejecución). Sin argumentos, lista los experimentos que hay.
+# El CSV se guarda en esta carpeta (experiments/), con los nombres pedidos en el suyo: rationales_harder_1-agent_1_tool_vs_2-agent_2_tools.csv
 
 import asyncio
 import datetime
@@ -27,26 +28,53 @@ from langsmith import Client
 
 # La puntuación (is_right, mistake_cost) vive de momento en la carpeta del último experimento. Los nombres de
 # carpeta empiezan por un número y no se pueden importar como paquete, así que se añade al path de búsqueda.
-sys.path.insert(0, str(Path(__file__).parent / "2-agent_2_tools"))
+sys.path.insert(0, str(Path(__file__).parent / "3-agent_3_tools_rag"))
 
-from common import DATASET, is_right, mistake_cost
+from claims_dataset import DATASET, DATASET_KEY
+from common import found_fact, is_right, mistake_cost
 
 client = Client()  # lee LANGSMITH_API_KEY del entorno
 
 # El servidor rechaza consultas que abarquen más de 401 días, así que solo miramos hasta aquí hacia atrás.
 SEARCH_DAYS = 90
 
+# Los primeros experimentos no se guardaron con el nombre de su carpeta, sino con estos. Gracias a esta lista, al escribir
+# la carpeta también se encuentran. Se puede borrar cuando esos resultados ya no interesen.
+OLD_NAMES = {
+    "0-llm_call": "Single-call",
+    "1-agent_1_tool": "Baseline",
+    "2-agent_2_tools": "Payout-tool",
+    "3-agent_3_tools_rag": "RAG-tool",
+}
+
+
+def names_from_command_line():
+    """The experiment names given to the script. The terminal completes a folder as `.\\2-agent_2_tools\\`: only the name is kept."""
+    return [name.strip("./\\") for name in sys.argv[1:]]
+
+
+def folder_of(project_name, model, reasoning):
+    """The folder of the experiment that a LangSmith name belongs to: `2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a` -> `2-agent_2_tools`."""
+    for folder, old_name in OLD_NAMES.items():
+        if project_name.startswith(old_name):
+            return folder
+    return project_name.split(f"-{model.replace('/', '-')}-{reasoning}-")[0]
+
 
 def find_experiment(name_or_prefix):
     """The experiment with exactly that name, or else the most recent one whose name starts with it."""
     # Llamada 1 del SDK - client.list_projects: en LangSmith un experimento se guarda como "project".
-    # reference_dataset_name deja solo los experimentos ejecutados sobre nuestro dataset, y name_contains
-    # es un filtro amplio, así que volvemos a comprobar con startswith. Los nombres son como "Payout-tool-b0b83a5a":
+    # reference_dataset_name deja solo los experimentos ejecutados sobre nuestro dataset, y de esos cogemos los que
+    # empiezan por lo que nos han pedido. Los nombres son como "2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a":
     # el prefijo que dimos en client.evaluate(experiment_prefix=...) más un sufijo aleatorio.
+    prefixes = [name_or_prefix]
+    for folder, old_name in OLD_NAMES.items():
+        if name_or_prefix.startswith(folder):
+            prefixes.append(name_or_prefix.replace(folder, old_name, 1))
     experiments = [
         project
-        for project in client.list_projects(reference_dataset_name=DATASET, name_contains=name_or_prefix)
-        if project.name.startswith(name_or_prefix)
+        for project in client.list_projects(reference_dataset_name=DATASET)
+        if project.name.startswith(tuple(prefixes))
     ]
     if not experiments:
         raise SystemExit(f"No experiment starting with '{name_or_prefix}' found in dataset {DATASET}")
@@ -141,17 +169,20 @@ def build_table(prefixes):
                 f"{label}_mistake_cost": mistake_cost(answer, expected),
                 f"{label}_rationale": answer["rationale"],
             })
+            found = found_fact(answer, expected)
+            if found is not None:  # solo los agentes con memoria, en los claims que necesitan un dato
+                rows[claim_id][f"{label}_found_fact"] = found
     # Solo los claims que algún experimento ejecutó (con TINY = True son 5 de 25).
     return pd.DataFrame([row for claim_id, row in rows.items() if claim_id in run_claims]).sort_values("claim_id")
 
 
 if __name__ == "__main__":
-    names = sys.argv[1:]
+    names = names_from_command_line()
     if not names:
         available = sorted({project.name for project in client.list_projects(reference_dataset_name=DATASET)})
-        raise SystemExit('Pass at least one experiment name, for example: "Payout-tool"\nExperiments in the dataset:\n  ' + "\n  ".join(available))
+        raise SystemExit('Pass at least one experiment name, for example: 2-agent_2_tools\nExperiments in the dataset ' + DATASET + ':\n  ' + "\n  ".join(available))
     table = build_table(names)
-    output = Path(__file__).parent / (re.sub(r"[^\w.-]", "_", "rationales_" + "_vs_".join(names)) + ".csv")
+    output = Path(__file__).parent / (re.sub(r"[^\w.-]", "_", f"rationales_{DATASET_KEY}_" + "_vs_".join(names)) + ".csv")
     # utf-8-sig añade una marca (BOM) para que Excel abra bien los acentos y los símbolos.
     table.to_csv(output, index=False, encoding="utf-8-sig")
     print(f"{len(table)} claims written to {output}")
