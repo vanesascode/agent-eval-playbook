@@ -1,67 +1,96 @@
-# Muestra en una tabla las métricas de varios experimentos de LangSmith, uno por fila.
-# Es el equivalente a la tabla del cuaderno (pd.DataFrame([average_scores(...), ...]).round(3)),
-# pero leyendo los resultados de LangSmith, porque cada experimento se ejecuta en un script distinto.
+# Shows the scores of several LangSmith experiments in a table, one per row.
+# It is the same as the table in the notebook (pd.DataFrame([average_scores(...), ...]).round(3)),
+# but it reads the results from LangSmith, because each experiment runs in a different script.
 #
-# Está en la carpeta experiments/ (fuera de cada experimento) porque sirve para cualquier experimento, presente o futuro, de cualquier carpeta.
-# Los experimentos tienen que compartir dataset (DATASET en common.py) para poder compararse.
+# It is in the experiments/ folder (outside each experiment) because it works for any experiment, present or future, in any folder.
+# Only experiments run with the same dataset are compared. --dataset chooses which one (harder or even-harder);
+# without it, DEFAULT_DATASET in shared/settings.py. It works with --models too.
 #
-# Uso (desde experiments/):  uv run python compare_experiments_from_langsmith.py "Baseline" "Payout-tool"
-# Cada argumento es el nombre de un experimento: el prefijo (coge la ejecución más reciente)
-# o el nombre completo, como en export_rationales_from_langsmith.py.
+# Usage (from experiments/):  uv run python compare_experiments_from_langsmith.py 1-agent_1_tool 2-agent_2_tools
+# Each argument is the folder of an experiment, alone or with the model and the effort (it takes the most recent launch
+# and averages its N_TIMES repetitions),
+# or the full name, as in export_rationales_from_langsmith.py.
 #
-# Uso con --models:     uv run python compare_experiments_from_langsmith.py --models
-# Una fila por combinación de experimento, modelo y razonamiento. Salen dos tablas en la terminal (accuracy, cost_of_mistakes
-# y speed con una columna por repetición y otra de media; luego decision_acc y recall igual, y el resto de métricas) y
-# se guarda models_table.csv, en esta carpeta, con todas las columnas como números.
-# technique es LLM (una sola llamada al modelo) o Agent (modelo con tools en un bucle); experiment es el experimento concreto.
-# Lee los metadatos que cada experimento guarda al lanzarse (model, reasoning, technique, batch), coge el último
-# lanzamiento de cada combinación y promedia sus N_TIMES repeticiones. No hace falta pasar nombres.
+# Usage with --models:     uv run python compare_experiments_from_langsmith.py --models
+# One row for each combination of experiment, model and reasoning. It prints two tables in the terminal (accuracy, cost_of_mistakes
+# and speed with one column for each repetition and one for the average; then decision_acc and recall the same way, and the other scores) and
+# saves models_table_<dataset>.csv, in this folder, with all the columns as numbers.
+# technique is LLM (a single call to the model) or Agent (a model with tools in a loop); experiment is the folder of the experiment.
+# It reads the metadata that each experiment saves when it is launched (model, reasoning, technique, tiny, batch), takes the latest
+# launch of each combination and averages its N_TIMES repetitions. There is no need to give any names.
 
 import asyncio
-import sys
 from pathlib import Path
 
 import pandas as pd
 
-# La puntuación (run_scores, score_table) vive de momento en la carpeta del último experimento. Los nombres
-# de carpeta empiezan por un número y no se pueden importar como paquete, así que se añade la carpeta al
-# path de búsqueda de módulos. Las funciones de LangSmith están en export_rationales_from_langsmith.py, en esta misma carpeta.
-sys.path.insert(0, str(Path(__file__).parent / "2-agent_2_tools"))
+from export_rationales_from_langsmith import (
+    DATASET,
+    SEARCH_DAYS,
+    client,
+    experiment_answers,
+    fetch_runs,
+    find_repetitions,
+    folder_of,
+    names_from_command_line,
+)
+from shared.claims import DATASET_KEY
+from shared.scoring import run_scores, score_table
+from shared.settings import MODELS, TINY
 
-from common import run_scores, score_table
-from model_effort_times_variables import MODELS
-from export_rationales_from_langsmith import DATASET, client, experiment_answers, fetch_runs, find_experiment
+
+def answers_line(run_name, claims_run, errors):
+    """How many claims one run answered and, if some failed, how many and the first reason."""
+    if not claims_run:
+        return f"  {run_name}: no claims at all (it was interrupted, or it is more than {SEARCH_DAYS} days old)"
+    line = f"  {run_name}: {claims_run - len(errors)} answered, {len(errors)} failed"
+    if errors:
+        line += f". First error: {' '.join(errors[0].split())[:150]}"
+    return line
 
 
 def compare(names):
-    """One row of scores per experiment, computed only over the claims that every experiment answered."""
+    """One row of scores per experiment, averaged over its repetitions and computed only over the claims that all of them answered."""
     examples = list(client.list_examples(dataset_name=DATASET))
     examples_by_id = {example.id: example for example in examples}
     expected_by_claim = {example.metadata["claim_id"]: example.outputs for example in examples}
 
-    experiments = {name: find_experiment(name) for name in names}
-    for name, experiment in experiments.items():
-        print(f"{name}: using experiment {experiment.name}")
-    runs_by_project = asyncio.run(fetch_runs([str(experiment.id) for experiment in experiments.values()]))
+    experiments = {name: find_repetitions(name) for name in names}
+    for name, repetitions in experiments.items():
+        average = f" (average of {len(repetitions)} repetitions)" if len(repetitions) > 1 else ""
+        print(f"{name}: using {', '.join(repetition.name for repetition in repetitions)}{average}")
+    runs_by_project = asyncio.run(fetch_runs([str(repetition.id) for repetitions in experiments.values() for repetition in repetitions]))
 
-    # Un claim que falló en un experimento (por ejemplo por un límite de tokens) no tiene respuesta del agente.
-    answers = {
-        name: {
-            claim_id: answer
-            for claim_id, answer in experiment_answers(runs_by_project[str(experiment.id)], examples_by_id).items()
-            if "error" not in answer
-        }
-        for name, experiment in experiments.items()
-    }
+    # A claim that failed in an experiment (for example, because of a token limit) has no answer from the agent.
+    answers, answered, some_failed = {}, [], False
+    for name, repetitions in experiments.items():
+        answers[name] = []
+        for repetition in repetitions:
+            by_claim = experiment_answers(runs_by_project[str(repetition.id)], examples_by_id)
+            errors = [answer["error"] for answer in by_claim.values() if "error" in answer]
+            answers[name].append({claim_id: answer for claim_id, answer in by_claim.items() if "error" not in answer})
+            answered.append(answers_line(repetition.name, len(by_claim), errors))
+            some_failed = some_failed or bool(errors)
 
-    # Para que la comparación sea justa, todos los experimentos se puntúan sobre los mismos claims.
-    shared_claims = set.intersection(*(set(by_claim) for by_claim in answers.values()))
+    # To make the comparison fair, all the experiments are scored on the same claims.
+    shared_claims = set.intersection(*(set(by_claim) for repetitions in answers.values() for by_claim in repetitions))
+    if not shared_claims:
+        raise SystemExit(
+            "\nThere is nothing to compare: no claim was answered by every experiment in every repetition.\n"
+            + "\n".join(answered)
+            + "\n\nWhat you can do: run again the experiment with missing answers, or write the full name of another run that has them."
+            "\nTo see the names of all the runs: uv run python export_rationales_from_langsmith.py (with the same --dataset, if you used it)"
+        )
+    if some_failed:
+        print("\nSome claims failed, and a claim that failed anywhere is left out of the comparison:\n" + "\n".join(answered))
     print(f"Scoring {len(shared_claims)} of the {len(expected_by_claim)} claims (the ones every experiment answered)\n")
 
     scores = {}
-    for name, by_claim in answers.items():
-        pairs = [(claim_id, by_claim[claim_id], expected_by_claim[claim_id]) for claim_id in sorted(shared_claims)]
-        scores[name] = run_scores(score_table(pairs))
+    for name, repetitions in answers.items():
+        scores[name] = pd.DataFrame([
+            run_scores(score_table([(claim_id, by_claim[claim_id], expected_by_claim[claim_id]) for claim_id in sorted(shared_claims)]))
+            for by_claim in repetitions
+        ]).mean()
     return pd.DataFrame(scores).T.round(3)
 
 
@@ -74,11 +103,11 @@ def launch_numbers(projects, runs_by_project, examples_by_id, expected_by_claim)
         failed += sum("error" in answer for answer in answers.values())
         pairs = [(claim_id, answer, expected_by_claim[claim_id]) for claim_id, answer in answers.items() if "error" not in answer]
         if not pairs:
-            # Todas las llamadas de este experimento fallaron: no hay nada que puntuar.
+            # Every call of this experiment failed: there is nothing to score.
             continue
         table = score_table(pairs)
-        # Los segundos que tardó cada claim, sin la espera del límite de peticiones (los guarda decide). Los experimentos
-        # anteriores no los guardaron: se usa lo que duró el run en LangSmith.
+        # The seconds each claim took, without the wait for the request limit (decide saves them). Earlier experiments
+        # did not save them: how long the run lasted in LangSmith is used instead.
         seconds = [answer["seconds"] for answer in answers.values() if "seconds" in answer]
         if not seconds:
             seconds = [(run.end_time - run.start_time).total_seconds() for run in runs if run.start_time and run.end_time]
@@ -91,7 +120,7 @@ def launch_numbers(projects, runs_by_project, examples_by_id, expected_by_claim)
             "approvals_found": int((approvals & (table["agent"] == "approve")).sum()),
             "mistakes": float(table["mistake_cost"].sum()),
             "speed": sum(seconds) / len(seconds) if seconds else None,
-            "format_errors": sum(answer.get("format_errors", 0) for answer in answers.values() if "error" not in answer),  # respuestas inutilizables que hubo que repetir
+            "format_errors": sum(answer.get("format_errors", 0) for answer in answers.values() if "error" not in answer),  # unusable replies that had to be asked for again
             "scores": run_scores(table),
         })
     return repetitions, failed
@@ -108,29 +137,31 @@ def models_tables():
     examples_by_id = {example.id: example for example in examples}
     expected_by_claim = {example.metadata["claim_id"]: example.outputs for example in examples}
 
-    # Cada experimento guarda su metadata (la que se pasó en client.evaluate(metadata=...)) en project.extra["metadata"].
-    # Los experimentos de un mismo lanzamiento (N_TIMES) comparten el valor "batch".
+    # Each experiment saves its metadata (what was given in client.evaluate(metadata=...)) in project.extra["metadata"].
+    # The experiments of one launch (N_TIMES) share the value of "batch".
     launches = {}
     for project in client.list_projects(reference_dataset_name=DATASET):
         meta = (project.extra or {}).get("metadata", {})
         if "technique" not in meta:
-            continue  # experimentos anteriores a esta tabla, sin metadatos
-        # kind: LLM (una llamada al modelo) o Agent (modelo con tools en un bucle). Los experimentos anteriores no lo guardaron: se deduce del nombre.
+            continue  # experiments from before this table, with no metadata
+        if meta.get("tiny") != TINY:
+            continue  # a 5-claim test is not compared with a 25-claim launch: only those with the current TINY
+        # kind: LLM (one call to the model) or Agent (a model with tools in a loop). Earlier experiments did not save it: it is worked out from the technique.
         kind = meta.get("kind") or ("Agent" if meta["technique"].startswith("Agent") else "LLM")
-        key = (kind, meta["technique"], meta["model"], meta["reasoning"])
+        key = (kind, folder_of(project.name, meta["model"], meta["reasoning"]), meta["model"], meta["reasoning"])
         launches.setdefault(key, {}).setdefault(meta["batch"], []).append(project)
     if not launches:
-        raise SystemExit("No experiments with metadata yet: run one of the run_langsmith.py scripts first")
+        raise SystemExit(f"No experiments launched with TINY = {TINY} yet: run one of the run_langsmith.py scripts first, or change TINY in shared/settings.py")
     latest = {key: batches[max(batches)] for key, batches in launches.items()}
 
     project_ids = [str(project.id) for projects in latest.values() for project in projects]
     runs_by_project = asyncio.run(fetch_runs(project_ids))
 
-    # Las filas salen en el orden de MODELS (none, low, medium, high), no en orden alfabético. Un modelo que ya no está en la lista, al final.
+    # The rows are in the order of MODELS (none, low, medium, high), not in alphabetical order. A model that is no longer in the list goes last.
     order = {(entry["model"], entry["effort"]): position for position, entry in enumerate(MODELS)}
     def row_order(key):
         kind, experiment, model, reasoning = key
-        return (kind, experiment, order.get((model, reasoning), len(MODELS)), model, reasoning)
+        return (experiment, kind, order.get((model, reasoning), len(MODELS)), model, reasoning)
 
     results = {
         key: launch_numbers(latest[key], runs_by_project, examples_by_id, expected_by_claim)
@@ -148,7 +179,7 @@ def models_tables():
     first, second, csv = [], [], []
     for (kind, experiment, model, reasoning), (repetitions, failed) in results.items():
         if not repetitions:
-            # Ninguna repetición tiene respuestas que puntuar (p. ej. el modelo no admite ese nivel): no hay fila que mostrar.
+            # No repetition has answers to score (for example, the model does not accept that effort): there is no row to show.
             print(f"(left out: {model} / {reasoning} has no answers to score, {failed} claims failed)")
             continue
         ident = {"LLM": model, "reasoning": reasoning}
@@ -180,6 +211,7 @@ def models_tables():
             "precision": round(mean["precision"], 3),
             "kappa": round(mean["kappa"], 3),
             "straight_through": round(mean["straight_through"], 3),
+            "found_fact": round(mean["found_fact"], 3) if "found_fact" in mean else "-",
             "llm_cost": round(mean["llm_cost"], 4),
             "format_errors": sum(column("format_errors")),
             "failed": failed,
@@ -198,6 +230,7 @@ def models_tables():
             "precision": round(mean["precision"], 3),
             "kappa": round(mean["kappa"], 3),
             "straight_through": round(mean["straight_through"], 3),
+            "found_fact": round(mean["found_fact"], 3) if "found_fact" in mean else None,
             "llm_cost": round(mean["llm_cost"], 4),
             "format_errors": sum(column("format_errors")),
             "runs": len(repetitions),
@@ -208,15 +241,18 @@ def models_tables():
 
 
 if __name__ == "__main__":
-    names = sys.argv[1:]
+    names = names_from_command_line()  # --dataset is not here: shared/claims.py has already taken it out
+    print(f"Dataset: {DATASET}")
     if names == ["--models"]:
         first, second, csv = models_tables()
+        print(f"Only launches with TINY = {TINY}, the value in shared/settings.py.")
         print("Latest launch of each combination, one column for each repetition and one for the average (avg). speed is seconds a claim; llm_cost is what the whole queue costs once.\n")
         print(first.to_string())
         print("\ndecision_acc: decisions right (out of the claims). recall: the handler's approvals the model also approved (out of the handler's approvals).")
-        print("format_errors: unusable replies (bad JSON...) that had to be asked again, summed over the repetitions. failed: claims with no usable answer after 3 tries; they are not scored.\n")
+        print("format_errors: unusable replies (bad JSON...) that had to be asked again, summed over the repetitions. failed: claims with no usable answer after 3 tries; they are not scored.")
+        print("found_fact: how often the agent's searches brought back the fact the claim needed (- when the agent has no memory or no claim needs a fact).\n")
         print(second.to_string())
-        output = Path(__file__).parent / "models_table.csv"
+        output = Path(__file__).parent / f"models_table_{DATASET_KEY}.csv"
         try:
             csv.to_csv(output, index=False, encoding="utf-8-sig")  # utf-8-sig: Excel opens it with the right accents
         except PermissionError:
@@ -224,5 +260,5 @@ if __name__ == "__main__":
         print(f"\nAll the columns, as numbers, saved in {output}")
         raise SystemExit
     if len(names) < 2:
-        raise SystemExit('Pass at least two experiment names, for example: "Baseline" "Payout-tool", or --models')
+        raise SystemExit('Pass at least two experiment names, for example: 1-agent_1_tool 2-agent_2_tools, or --models')
     print(compare(names).to_string())

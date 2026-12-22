@@ -1,21 +1,24 @@
-# Lanza el mismo experimento con varios modelos y niveles de razonamiento, uno detrás de otro.
-# Cada combinación sale como un experimento más en LangSmith (con N_TIMES repeticiones), y la tabla se ve con:
+# Runs the same experiment with several models and reasoning efforts, one after another.
+# Each combination is one more experiment in LangSmith (with N_TIMES repetitions), and the table is shown with:
 #   uv run python compare_experiments_from_langsmith.py --models
 #
-# Uso (desde experiments/):  uv run python run_experiment_with_various_models.py 0-llm_call
-#                       uv run python run_experiment_with_various_models.py 2-agent_2_tools
-# El argumento es la carpeta del experimento. Se corre su run_langsmith.py.
+# Usage (from experiments/):  uv run python run_experiment_with_various_models.py 0-llm_call
+#                             uv run python run_experiment_with_various_models.py 2-agent_2_tools
+#                             uv run python run_experiment_with_various_models.py 3-agent_3_tools_rag --dataset even-harder
+# The argument is the folder of the experiment. Its run_langsmith.py is run.
+# --dataset chooses the dataset (harder or even-harder); without it, DEFAULT_DATASET in shared/settings.py.
 #
-# Se lanzan de uno en uno, no a la vez, para no chocar con los límites de peticiones de la API.
-# Los modelos y niveles de razonamiento están en model_effort_times_variables.py, en esta misma carpeta:
-# se lanza el experimento una vez por cada entrada de MODELS. Para probar otro, añade una entrada allí.
+# They are run one at a time, not all at once, so as not to hit the request limits of the API.
+# The models and reasoning efforts are in shared/settings.py:
+# the experiment is run once for each entry in MODELS. To try another one, add an entry there.
 
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-from model_effort_times_variables import MODELS
+from shared.claims import DATASET_KEY
+from shared.settings import MODELS
 
 SCRIPT = "run_langsmith.py"
 
@@ -28,16 +31,16 @@ def run_all(folder):
 
     for entry in MODELS:
         model, reasoning = entry["model"], entry["effort"]
-        # El experimento busca el modelo y el razonamiento en MODELS. El coste lo da OpenRouter, no hay precios que pasar.
+        # The experiment looks up the model and the reasoning in MODELS. OpenRouter gives the cost, so there are no prices to pass.
         env = {
             **os.environ,
             "MODEL": model,
             "REASONING_EFFORT": reasoning,
-            "NO_PLOTS": "1",  # no abrir una pestaña del navegador con la matriz de confusión en cada lanzamiento
+            "NO_PLOTS": "1",  # do not open a browser tab with the confusion matrix on every run
         }
-        print(f"\n=== {folder.name}: {model} at {reasoning} ===", flush=True)
-        # check=False: si una combinación falla (por ejemplo, un esfuerzo que el modelo no admite), se sigue con las demás.
-        result = subprocess.run([sys.executable, script.name], cwd=folder, env=env)
+        print(f"\n=== {folder.name}: {model} at {reasoning}, dataset {DATASET_KEY} ===", flush=True)
+        # check=False: if a combination fails (for example, an effort the model does not accept), the others still run.
+        result = subprocess.run([sys.executable, script.name, "--dataset", DATASET_KEY], cwd=folder, env=env)
         if result.returncode != 0:
             print(f"!! {model} at {reasoning} failed (exit code {result.returncode}), going on with the next one", flush=True)
 
