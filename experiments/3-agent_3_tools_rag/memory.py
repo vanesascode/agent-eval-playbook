@@ -62,7 +62,9 @@ async def prepare_memory():
     facts = [entry["fact"] for entry in json.loads(KNOWLEDGE.read_text(encoding="utf-8"))]
     print(f"Memory: storing {len(facts)} facts in Qdrant...")
     async with open_memory(read_only=False) as session:
-        store = next(tool for tool in await load_mcp_tools(session) if tool.name == STORE_TOOL)
+        # handle_tool_errors=False: a fact that cannot be stored stops the load here, before loaded.txt says it is complete.
+        # By default the error would come back as if it were a normal answer, and nobody would notice.
+        store = next(tool for tool in await load_mcp_tools(session, handle_tool_errors=False) if tool.name == STORE_TOOL)
         for fact in facts:
             await store.ainvoke({"information": fact})
     LOADED.write_text(version, encoding="utf-8")

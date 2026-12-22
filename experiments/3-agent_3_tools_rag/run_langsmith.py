@@ -42,7 +42,8 @@ async def decide(claim): # AGENT_ACTION
     result, failure = None, None
     # One memory server for each claim. It is read-only: the agent can search, but it cannot change the memory.
     async with open_memory() as session:
-        agent = build_agent(await load_mcp_tools(session))
+        # handle_tool_errors=False: a search that fails raises an error, which is what makes ToolRetryMiddleware try again.
+        agent = build_agent(await load_mcp_tools(session, handle_tool_errors=False))
         # Stopwatch: it starts with the server already running. We note the time and how long the limiter has made us wait so far.
         waited, start = waited_so_far(), time.time()
         try:
