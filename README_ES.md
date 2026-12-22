@@ -294,13 +294,21 @@ La nota se pone en `decide`, así que un claim puntúa aunque se quede esperando
 
 ### Ver los claims que esperan y aprobarlos
 
+El primer comando lista los que esperan, el segundo enseña los pasos guardados de uno, y el tercero lo aprueba y lo paga.
+
 ```
 uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py
 uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1
 uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"
 ```
 
-El primero lista los que esperan. El segundo enseña los pasos guardados de uno, y el tercero lo aprueba y lo paga. No llaman a ningún modelo. Cada claim lleva un código distinto en cada lanzamiento, para que el agente no vea lo que respondió la vez anterior. En LangSmith es el campo `thread_id` de la respuesta.
+Firmar y pagar son dos pasos. Si el programa se corta justo entre los dos, la firma queda guardada pero el claim no se paga. La lista lo enseña aparte, como `NOT PAID`, y se termina así, sin volver a firmar:
+
+```
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --finish
+```
+
+Ninguno llama a un modelo. Cada claim lleva un código distinto en cada lanzamiento, para que el agente no vea lo que respondió la vez anterior. En LangSmith es el campo `thread_id` de la respuesta.
 
 ### Comprobar que aguanta
 
@@ -310,7 +318,7 @@ Las notas no dicen si el agente se para cuando debe o si sobrevive a un corte. E
 uv run python 4-agent_langgraph_checkpoints/check_durability.py
 ```
 
-Comprueba que se para solo por encima de 1.000 $, que sigue donde estaba después de cortar el programa a la fuerza y que nunca paga dos veces. Todas las líneas tienen que poner `PASS`. Usa tu base de datos y al terminar borra lo que ha guardado.
+Comprueba que se para solo por encima de 1.000 $, que sigue donde estaba después de cortar el programa a la fuerza, que un pago cortado se puede terminar y que nunca paga dos veces. Todas las líneas tienen que poner `PASS`. Usa tu base de datos y al terminar borra lo que ha guardado.
 
 ### Si lo llevas a producción: una tabla propia para las ejecuciones
 

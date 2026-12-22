@@ -110,6 +110,25 @@ def find_waiting_threads(pool, limit=50):
     return [row["thread_id"] for row in rows]
 
 
+def find_unpaid_threads(pool, limit=50):
+    """The ids of the threads that were cut short at the payment, the latest first: everything is decided, but it is not paid.
+
+    When the next step is `pay`, LangGraph saves `branch:to:pay` in the checkpoint. It is still in the last one if that step never finished.
+    """
+    with pool.connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT last.thread_id
+            FROM (SELECT DISTINCT ON (thread_id) thread_id, checkpoint_id, checkpoint FROM checkpoints ORDER BY thread_id, checkpoint_id DESC) AS last
+            WHERE last.checkpoint->'channel_values' ? 'branch:to:pay'
+            ORDER BY last.checkpoint_id DESC
+            LIMIT %s
+            """,
+            (limit,),
+        ).fetchall()
+    return [row["thread_id"] for row in rows]
+
+
 def delete_thread(pool, thread_id):
     """Delete everything saved about one thread: its checkpoints and its payment."""
     PostgresSaver(pool).delete_thread(thread_id)

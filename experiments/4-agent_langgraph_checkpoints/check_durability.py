@@ -10,12 +10,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 from langchain_core.messages import AIMessage
 from langsmith import tracing_context
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
-from database import delete_thread, find_payments, open_database, pay_once, show_database  # noqa: E402
+from database import delete_thread, find_payments, find_unpaid_threads, open_database, pay_once, show_database  # noqa: E402
 from graph import approve, build_graph, carry_on, new_thread_id, show_graph, start, thread_config  # noqa: E402
 from shared.claims import claims  # noqa: E402
 
@@ -78,6 +79,21 @@ def run_checks(pool, new_thread):
     approve(build_graph(pool, must_not_be_called, must_not_be_called), thread, "Dana")
     payments = find_payments(pool, thread)
     check("when a person approves it, it is paid, with the right amount and their name", [(float(p["amount"]), p["approved_by"]) for p in payments] == [(2500.0, "Dana")])
+
+    # The payment fails right after the approval. The approval is saved, so it must not be asked for again.
+    cut_short = new_thread()
+    start(build_graph(pool, fake_agent, fake_decision("approve", 1500.0)), CLAIM, cut_short)
+    no_model = build_graph(pool, must_not_be_called, must_not_be_called)
+    with patch("graph.pay_once", side_effect=ConnectionError("made up")):
+        try:
+            approve(no_model, cut_short, "Dana")
+        except ConnectionError:
+            pass
+    check("if the payment fails after the approval, the claim is found as not paid", cut_short in find_unpaid_threads(pool, limit=1000) and not find_payments(pool, cut_short))
+    carry_on(no_model, cut_short)
+    payments = find_payments(pool, cut_short)
+    paid_right = [(float(p["amount"]), p["approved_by"]) for p in payments] == [(1500.0, "Dana")]
+    check("it can be finished, without another approval, and it is no longer on that list", paid_right and cut_short not in find_unpaid_threads(pool, limit=1000))
 
     print("\n4. Never paying twice (pay_once in database.py)")
     paid_again = pay_once(pool, thread, CLAIM["claim_id"], 2500.0, "Dana")

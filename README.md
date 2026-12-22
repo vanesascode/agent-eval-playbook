@@ -294,13 +294,21 @@ The score is given at `decide`, so a claim counts even if it is left waiting for
 
 ### See the claims that are waiting, and approve them
 
+The first command lists the ones that are waiting, the second shows the steps saved for one of them, and the third approves it and pays it.
+
 ```
 uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py
 uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1
 uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"
 ```
 
-The first one lists the ones that are waiting. The second shows the steps saved for one of them, and the third approves it and pays it. They don't call any model. Each claim has a different code in every run, so that the agent doesn't see what it answered the time before. In LangSmith it is the `thread_id` field of the answer.
+Approving and paying are two steps. If the program is cut short right between them, the approval is saved but the claim isn't paid. The list shows it apart, as `NOT PAID`, and it is finished like this, without approving it again:
+
+```
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --finish
+```
+
+None of them calls a model. Each claim has a different code in every run, so that the agent doesn't see what it answered the time before. In LangSmith it is the `thread_id` field of the answer.
 
 ### Check that it holds up
 
@@ -310,7 +318,7 @@ The scores don't tell you whether the agent stops when it should, or survives a 
 uv run python 4-agent_langgraph_checkpoints/check_durability.py
 ```
 
-It checks that it only stops over $1,000, that it goes on where it was after the program is killed, and that it never pays twice. Every line has to say `PASS`. It uses your database, and deletes what it saved when it finishes.
+It checks that it only stops over $1,000, that it goes on where it was after the program is killed, that a payment cut short can be finished, and that it never pays twice. Every line has to say `PASS`. It uses your database, and deletes what it saved when it finishes.
 
 ### If you take it to production: a table of your own for the runs
 
