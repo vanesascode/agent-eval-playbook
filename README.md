@@ -8,7 +8,7 @@ This repo is a complete example of how to do it. The case is a travel insurance 
 
 ## The experiments
 
-There are four versions of the agent. Each one adds a single thing to the one before, so you can see what each piece contributes.
+There are five versions of the agent. Each one adds a single thing to a simpler one, so you can see what each piece contributes.
 
 | Folder | What it tests |
 | --- | --- |
@@ -16,6 +16,7 @@ There are four versions of the agent. Each one adds a single thing to the one be
 | `1-agent_1_tool` | An agent with a tool to record its decision |
 | `2-agent_2_tools` | The previous one, plus a payout calculator |
 | `3-agent_3_tools_rag` | The previous one, plus a memory where it can look up facts (RAG) |
+| `4-agent_langgraph_checkpoints` | Number 2, without the memory, built with LangGraph: it saves every step and stops if a person has to approve |
 
 **The folder name is the name of the experiment.** It's the one you use in every command, and also the one that appears in LangSmith.
 
@@ -182,7 +183,7 @@ In a real insurance company, an agent shouldn't pay out a lot of money without a
 | The agent doesn't know what to do (`refer`) | A person decides | The agent |
 | The policy doesn't cover it (`decline`) | It is declined | The agent |
 
-The code applies the rule, not the model, which could forget it. Nobody is approving anything here: the experiment only marks which claims would need it. The agent's answer is still `approve` with its amount, so the other scores don't change.
+The code applies the rule, not the model, which could forget it. In experiments 0 to 3 nobody is approving anything: they only mark which claims would need it. Number 4 does stop and wait. The agent's answer is still `approve` with its amount, so the other scores don't change.
 
 Two scores come from this, and they are best read together. **`unsupervised_mistakes`** is the part of `cost_of_mistakes` that nobody would see in time: the wrong payments of $1,000 or less. **`needs_approval`** is the work that this safety costs. For example, with these mistakes:
 
@@ -259,6 +260,101 @@ agent  ←  the 10 most similar facts  ←  Qdrant MCP server  ←  qdrant_data
 
 The server also offers `qdrant-store`, for saving facts. It's only used to fill the memory. During the experiment the server starts in read-only mode, a new one for each claim, so the agent can't change the memory.
 
+## The checkpoints of experiment 4
+
+The agent in experiment 4 works with the same calculator as number 2, but it is written as a LangGraph graph: a series of connected steps. After each step it saves its state (a *checkpoint*) in a Postgres database in [Supabase](https://supabase.com), which has a free plan.
+
+```
+agent ⇄ tools → decide → approves over $1,000? ─ yes → approval (waits for a person) → pay
+                                               └ no  → pay
+```
+
+If it is `refer` or `decline`, it ends after `decide`, with nothing paid. The payments aren't real: each one is just a row in a table.
+
+This brings two things the others don't have. **It really stops** when a person has to approve, and it can wait for hours or days. And **if the program is cut short**, it goes on from the last step saved.
+
+### Set it up
+
+1. Create a project in Supabase, with a password of letters and numbers only. One you already have will do too: everything is saved in a schema of its own, `agent_evals`.
+2. Click **Connect**, then **Direct**, and choose **Session pooler**. Copy the address and put your password where it says `[YOUR-PASSWORD]`.
+3. Paste it in your `.env`, in `DATABASE_URL`.
+
+The tables are created automatically. A free project pauses after a week without use; if it doesn't connect, check it in Supabase.
+
+### Run it and compare it
+
+```
+uv run python 4-agent_langgraph_checkpoints/run_langsmith.py --dataset harder
+uv run python compare_experiments_from_langsmith.py 2-agent_2_tools 4-agent_langgraph_checkpoints --dataset harder
+```
+
+The score is given at `decide`, so a claim counts even if it is left waiting for approval. `harder` is the dataset with the most high payouts: 12 of 25, against 5 in `even-harder`.
+
+**Compare it with number 2, and expect similar scores.** The agent knows the same: saving the steps gives it no new information. If they are similar, that's a good sign: you have added pauses and recovery without making the decisions worse. `speed` includes the time it takes to save to the database.
+
+### See the claims that are waiting, and approve them
+
+```
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"
+```
+
+The first one lists the ones that are waiting. The second shows the steps saved for one of them, and the third approves it and pays it. They don't call any model. Each claim has a different code in every run, so that the agent doesn't see what it answered the time before. In LangSmith it is the `thread_id` field of the answer.
+
+### Check that it holds up
+
+The scores don't tell you whether the agent stops when it should, or survives a crash. This test does, with made-up answers in place of the model, so it's free:
+
+```
+uv run python 4-agent_langgraph_checkpoints/check_durability.py
+```
+
+It checks that it only stops over $1,000, that it goes on where it was after the program is killed, and that it never pays twice. Every line has to say `PASS`. It uses your database, and deletes what it saved when it finishes.
+
+### If you take it to production: a table of your own for the runs
+
+There are five tables in `agent_evals`. `payments` is ours, and the other four (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes` and `checkpoint_migrations`) are created by LangGraph. The data of a claim is related by its `thread_id`, but no table has a single row per run, and there are no foreign keys. The database wouldn't prevent, for example, a payment for a run that doesn't exist.
+
+For this repo it's enough. In production, create a table of your own, for example `claim_runs`, with one row per run, and make `payments` point to it with a foreign key:
+
+```
+claim_runs (thread_id, claim_id, status, created_at, decided_at, approved_at, approved_by, updated_at)
+    ↑
+payments (thread_id → claim_runs, amount, paid_at)
+```
+
+That way only a run that exists can be paid, and finding out which claims are waiting for approval is a simple query to your own table, without depending on how LangGraph stores its data inside. Don't change LangGraph's tables: an update of the library could fail.
+
+**Keep the dates in your table too.** In LangGraph's tables they are hard to find: `checkpoints` has it inside a JSON, and `checkpoint_writes` and `checkpoint_blobs` have none.
+
+| Column | What it's for |
+| --- | --- |
+| `created_at` | When the claim came in |
+| `decided_at` | When the agent decided |
+| `approved_at` and `approved_by` | When it was approved, and by whom |
+| `updated_at` | The last change |
+| `paid_at` (in `payments`) | When it was paid |
+
+With them you can answer what matters to the business: how long a customer waits for someone to approve, or which claims have been stuck for more than 24 hours. Two tips:
+
+- **Use `TIMESTAMPTZ`, not `TIMESTAMP`.** It stores the exact moment, with no confusion between local time and UTC.
+- **Let the database set the creation time**, with `DEFAULT now()`, as `paid_at` already does in this repo.
+
+In the meantime, this query gets the date of each checkpoint. Run it in Supabase's SQL Editor; it only reads:
+
+```sql
+SELECT thread_id,
+       metadata->>'step' AS step,
+       (checkpoint->>'ts')::timestamptz AS saved_at
+FROM agent_evals.checkpoints
+ORDER BY saved_at;
+```
+
+Don't use it to find out when something was written in `checkpoint_writes`: those rows hang from an earlier checkpoint. An approval, for example, would show the time when the wait began.
+
+**Decide how long you keep the data.** LangGraph adds rows and doesn't delete the old ones. It's useful as a history, but the tables grow with every run.
+
 ## Try other models
 
 The models are in the `MODELS` list in `shared/settings.py`, each with its reasoning effort (how much it "thinks" before answering). An experiment run the normal way uses **the first one in the list**. To try another one, add it with the name it has in OpenRouter.
@@ -302,12 +398,12 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmi
 
 - **`data/`** holds the claims, the policies and the handler's answers.
 - **`experiments/`** holds one folder per experiment and the commands to compare them.
-  - Each folder has a short `run_langsmith.py`, with only what makes that experiment different. Folder 3 also has `memory.py`, which prepares the memory, and `show_memory.py`, which shows it.
+  - Each folder has a short `run_langsmith.py`, with only what makes that experiment different. Folder 3 also has `memory.py`, which prepares the memory, and `show_memory.py`, which shows it. Folder 4 has `graph.py` (the graph), `database.py` (the database), `show_checkpoints.py` and `check_durability.py`.
   - `shared/` holds what they all use:
     - `settings.py`: the settings (models, repetitions, number of claims and default dataset). It's the one you'll change the most.
     - `claims.py`: loads the claims of the chosen dataset.
     - `prompts.py` and `tools.py`: the agents' instructions and tools. `payout_calculator.py` has the calculator's rules and the limit above which a person has to approve.
-    - `model.py` and `agent.py`: the call to the model, and running the agent on a claim.
+    - `model.py` and `agent.py`: the call to the model, and running the agent on a claim. `structured_decision.py` asks it for the decision in a fixed format (experiments 0 and 4).
     - `scoring.py` and `reports.py`: the scores and what you see at the end. `score_guide.py` explains each score.
     - `langsmith_run.py`: uploads the claims, runs the experiment and scores it.
 
