@@ -26,6 +26,7 @@ import pandas as pd
 
 from export_rationales_from_langsmith import (
     DATASET,
+    SEARCH_DAYS,
     client,
     experiment_answers,
     fetch_runs,
@@ -36,6 +37,16 @@ from export_rationales_from_langsmith import (
 from shared.claims import DATASET_KEY
 from shared.scoring import run_scores, score_table
 from shared.settings import MODELS, TINY
+
+
+def answers_line(run_name, claims_run, errors):
+    """How many claims one run answered and, if some failed, how many and the first reason."""
+    if not claims_run:
+        return f"  {run_name}: no claims at all (it was interrupted, or it is more than {SEARCH_DAYS} days old)"
+    line = f"  {run_name}: {claims_run - len(errors)} answered, {len(errors)} failed"
+    if errors:
+        line += f". First error: {' '.join(errors[0].split())[:150]}"
+    return line
 
 
 def compare(names):
@@ -51,20 +62,27 @@ def compare(names):
     runs_by_project = asyncio.run(fetch_runs([str(repetition.id) for repetitions in experiments.values() for repetition in repetitions]))
 
     # A claim that failed in an experiment (for example, because of a token limit) has no answer from the agent.
-    answers = {
-        name: [
-            {
-                claim_id: answer
-                for claim_id, answer in experiment_answers(runs_by_project[str(repetition.id)], examples_by_id).items()
-                if "error" not in answer
-            }
-            for repetition in repetitions
-        ]
-        for name, repetitions in experiments.items()
-    }
+    answers, answered, some_failed = {}, [], False
+    for name, repetitions in experiments.items():
+        answers[name] = []
+        for repetition in repetitions:
+            by_claim = experiment_answers(runs_by_project[str(repetition.id)], examples_by_id)
+            errors = [answer["error"] for answer in by_claim.values() if "error" in answer]
+            answers[name].append({claim_id: answer for claim_id, answer in by_claim.items() if "error" not in answer})
+            answered.append(answers_line(repetition.name, len(by_claim), errors))
+            some_failed = some_failed or bool(errors)
 
     # To make the comparison fair, all the experiments are scored on the same claims.
     shared_claims = set.intersection(*(set(by_claim) for repetitions in answers.values() for by_claim in repetitions))
+    if not shared_claims:
+        raise SystemExit(
+            "\nThere is nothing to compare: no claim was answered by every experiment in every repetition.\n"
+            + "\n".join(answered)
+            + "\n\nWhat you can do: run again the experiment with missing answers, or write the full name of another run that has them."
+            "\nTo see the names of all the runs: uv run python export_rationales_from_langsmith.py (with the same --dataset, if you used it)"
+        )
+    if some_failed:
+        print("\nSome claims failed, and a claim that failed anywhere is left out of the comparison:\n" + "\n".join(answered))
     print(f"Scoring {len(shared_claims)} of the {len(expected_by_claim)} claims (the ones every experiment answered)\n")
 
     scores = {}
