@@ -24,7 +24,7 @@ from shared.claims import (
     show_claims_to_run,
 )
 from shared.reports import show_report
-from shared.scoring import found_fact, is_right, mistake_cost, run_scores, score_table
+from shared.scoring import found_fact, is_right, mistake_cost, needs_approval, run_scores, score_table, unsupervised_mistake
 from shared.settings import (
     MODEL,
     N_TIMES, # how many times the experiment is run
@@ -40,13 +40,15 @@ client = Client()  # reads LANGSMITH_API_KEY (and LANGSMITH_ENDPOINT, if not the
 
 
 def score_claim(outputs, reference_outputs): # SCORE_CASE
-    """Evaluator (one example): whether the agent got the claim right, the cost of its mistake, and whether it found the fact it needed."""
+    """Evaluator (one example): whether the agent got the claim right, the cost of its mistake, whether a person has to approve it, and whether it found the fact it needed."""
     if not outputs or "decision" not in outputs:
         return {"results": []}  # the call failed: there is no answer to score (the failure is already in the experiment)
     results = [
         # these results are shown in each row of the EXPERIMENT in LangSmith
         {"key": "right", "score": int(is_right(outputs, reference_outputs))},
         {"key": "mistake_cost", "score": mistake_cost(outputs, reference_outputs)},
+        {"key": "needs_approval", "score": int(needs_approval(outputs))},
+        {"key": "unsupervised_mistake", "score": unsupervised_mistake(outputs, reference_outputs)},
     ]
     found = found_fact(outputs, reference_outputs)
     if found is not None:

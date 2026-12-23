@@ -8,7 +8,7 @@ Este repo es un ejemplo completo de cómo hacerlo. El caso es una aseguradora de
 
 ## Los experimentos
 
-Hay cuatro versiones del agente. Cada una añade una sola cosa a la anterior, y así se puede ver qué aporta cada pieza.
+Hay cinco versiones del agente. Cada una añade una sola cosa a otra más sencilla, y así se puede ver qué aporta cada pieza.
 
 | Carpeta | Qué prueba |
 | --- | --- |
@@ -16,6 +16,7 @@ Hay cuatro versiones del agente. Cada una añade una sola cosa a la anterior, y 
 | `1-agent_1_tool` | Un agente con una herramienta para registrar su decisión |
 | `2-agent_2_tools` | El anterior, más una calculadora de pagos |
 | `3-agent_3_tools_rag` | El anterior, más una memoria donde buscar datos (RAG) |
+| `4-agent_langgraph_checkpoints` | El 2, sin la memoria, hecho con LangGraph: guarda cada paso y se para si hace falta una firma |
 
 **El nombre de la carpeta es el nombre del experimento.** Es el que usas en todos los comandos, y también el que aparece en LangSmith.
 
@@ -139,8 +140,62 @@ Las demás ayudan a entender por qué falla:
 | `precision` | Cuando aprueba, ¿hace bien en aprobar? |
 | `recall` | De lo que había que aprobar, ¿cuánto aprueba? |
 | `kappa` | ¿Acierta más de lo que acertaría por azar? 1 es perfecto y 0 es como el azar. |
-| `straight_through` | ¿Qué parte de los claims resuelve sin pasarlos a una persona? |
+| `straight_through` | ¿Qué parte de los claims decide sin usar `refer`? |
+| `needs_approval` | ¿Qué parte de los claims tiene que firmar una persona antes de pagar? |
+| `unsupervised_mistakes` | ¿Cuánto dinero pagaría mal sin que nadie lo revise? |
 | `found_fact` | ¿Encontró en su memoria el dato que necesitaba? Solo sale en el experimento 3 con `even-harder`. |
+
+### Qué nota es buena
+
+| Nota | De… a… | Mejor | Por qué |
+| --- | --- | --- | --- |
+| `accuracy` | 0 a 1 | Alta | Cada acierto es un claim que nadie tiene que corregir. |
+| `decision_accuracy` | 0 a 1 | Alta | Nunca es menor que `accuracy`. Si es mucho mayor, el agente decide bien pero calcula mal los importes. |
+| `precision` | 0 a 1 | Alta | Si es baja, paga claims que no debería. |
+| `recall` | 0 a 1 | Alta | Si es baja, deja sin pagar a clientes con derecho. Mírala junto a `precision`: aprobarlo todo da un `recall` de 1. |
+| `kappa` | -1 a 1 | Alta | 1 es perfecto, 0 es como el azar y por debajo de 0 es peor que el azar. |
+| `cost_of_mistakes` | 0 $ en adelante | Baja | Es dinero perdido. |
+| `unsupervised_mistakes` | 0 $ hasta `cost_of_mistakes` | Baja | Se paga antes de que alguien pueda pararlo. |
+| `needs_approval` | 0 a 1 | Cerca del agente perfecto | Más alta es más trabajo para las personas; más baja puede ser que no aprobó claims que debía. |
+| `straight_through` | 0 a 1 | Cerca del agente perfecto | Más baja, pasa trabajo que podía hacer. Más alta, decide claims que debía pasar a una persona. |
+| `found_fact` | 0 a 1 | Alta | Sin el dato, el agente solo puede adivinar. |
+| `llm_cost` | 0 $ en adelante | Baja | Solo entre agentes que aciertan parecido: uno barato que se equivoca sale caro. |
+
+`cost_of_mistakes`, `unsupervised_mistakes` y `llm_cost` son sumas: compara solo lanzamientos con el mismo número de claims.
+
+**El agente perfecto** es el que acertaría todo. Sirve de meta para las dos notas en las que lo ideal no es ni el máximo ni el mínimo. Con los 25 claims sacaría:
+
+| Dataset | `needs_approval` | `straight_through` |
+| --- | --- | --- |
+| `harder` | 0.48 | 0.76 |
+| `even-harder` | 0.20 | 0.92 |
+
+No hace falta que te lo aprendas: al comparar, sale en la fila `(perfect agent)`, y debajo de la tabla se explica cada nota.
+
+### Los pagos de más de 1.000 $ necesitan una firma
+
+En una aseguradora real, un agente no debería pagar mucho dinero sin que nadie lo mire. Por eso todos los experimentos siguen la misma regla: si el agente aprueba más de 1.000 $, una persona tiene que firmarlo antes de pagar. No es lo mismo que `refer`:
+
+| Qué pasa | Qué se hace | Quién lo elige |
+| --- | --- | --- |
+| El agente lo tiene claro y son 1.000 $ o menos | Se paga | El agente |
+| El agente lo tiene claro, pero son más de 1.000 $ | Una persona revisa y firma | El código, siempre |
+| El agente no sabe qué hacer (`refer`) | Una persona lo decide | El agente |
+| El seguro no lo cubre (`decline`) | Se rechaza | El agente |
+
+La regla la aplica el código y no el modelo, que podría olvidarla. En los experimentos 0 a 3 no hay nadie firmando: solo marcan qué claims lo necesitarían. El 4 sí se para y espera. La respuesta del agente sigue siendo `approve` con su importe, así que las demás notas no cambian.
+
+De ahí salen dos notas que conviene leer juntas. **`unsupervised_mistakes`** es la parte de `cost_of_mistakes` que nadie vería a tiempo: los pagos equivocados de 1.000 $ o menos. **`needs_approval`** es el trabajo que cuesta esa seguridad. Por ejemplo, con estos errores:
+
+| Error del agente | `cost_of_mistakes` | `unsupervised_mistakes` |
+| --- | --- | --- |
+| Paga 1.836 $ en vez de 1.336 $ | 500 $ | 0 $, lo ve quien firma |
+| Paga 400 $ y había que rechazar | 400 $ | 400 $, no lo ve nadie |
+| Usa `refer` en un caso que estaba claro | 50 $ | 0 $, no se paga nada |
+
+Suponemos que quien firma se da cuenta del error, y en la vida real no siempre pasa. El límite es `APPROVAL_LIMIT`, en `shared/payout_calculator.py`.
+
+### Cuántas veces lanzarlo
 
 El mismo modelo puede responder distinto cada vez, así que no te fíes de una sola ejecución ni de 5 claims. Para sacar conclusiones, usa `TINY = False` y `N_TIMES = 3`.
 
@@ -205,6 +260,109 @@ agente  ←  los 10 datos más parecidos  ←  servidor MCP de Qdrant  ←  qdra
 
 El servidor ofrece también `qdrant-store`, para guardar datos. Solo se usa al llenar la memoria. Durante el experimento se arranca en modo de solo lectura, uno nuevo para cada claim, y así el agente no puede cambiar la memoria.
 
+## Los checkpoints del experimento 4
+
+El agente del experimento 4 trabaja con la misma calculadora que el 2, pero escrito como un grafo de LangGraph: una serie de pasos conectados. Después de cada paso guarda su estado (un *checkpoint*) en una base de datos Postgres de [Supabase](https://supabase.com), que tiene un plan gratuito.
+
+```
+agent ⇄ tools → decide → ¿aprueba más de 1.000 $? ─ sí → approval (espera a una persona) → pay
+                                                  └ no → pay
+```
+
+Si es `refer` o `decline`, termina después de `decide`, sin pagar nada. Los pagos no son reales: cada uno es solo una fila en una tabla.
+
+Esto aporta dos cosas que los demás no tienen. **Se para de verdad** cuando hace falta una firma, y puede esperar horas o días. Y **si el programa se corta**, continúa desde el último paso guardado.
+
+### Prepararlo
+
+1. Crea un proyecto en Supabase, con una contraseña de solo letras y números. También sirve uno que ya tengas: todo se guarda en un esquema propio, `agent_evals`.
+2. Pulsa **Connect**, luego **Direct**, y elige **Session pooler**. Copia la dirección y pon tu contraseña donde dice `[YOUR-PASSWORD]`.
+3. Pégala en tu `.env`, en `DATABASE_URL`.
+
+Las tablas se crean solas. Un proyecto gratuito se pausa tras una semana sin uso; si no conecta, míralo en Supabase.
+
+### Lanzarlo y compararlo
+
+```
+uv run python 4-agent_langgraph_checkpoints/run_langsmith.py --dataset harder
+uv run python compare_experiments_from_langsmith.py 2-agent_2_tools 4-agent_langgraph_checkpoints --dataset harder
+```
+
+La nota se pone en `decide`, así que un claim puntúa aunque se quede esperando la firma. `harder` es el dataset con más pagos altos: 12 de 25, frente a 5 en `even-harder`.
+
+**Compáralo con el 2, y espera notas parecidas.** El agente sabe lo mismo: guardar los pasos no le da información nueva. Si salen parecidas, es buena señal: has añadido pausas y recuperación sin empeorar las decisiones. `speed` incluye el tiempo de guardar en la base de datos.
+
+### Ver los claims que esperan y aprobarlos
+
+El primer comando lista los que esperan, el segundo enseña los pasos guardados de uno, y el tercero lo aprueba y lo paga.
+
+```
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"
+```
+
+Firmar y pagar son dos pasos. Si el programa se corta justo entre los dos, la firma queda guardada pero el claim no se paga. La lista lo enseña aparte, como `NOT PAID`, y se termina así, sin volver a firmar:
+
+```
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --finish
+```
+
+Ninguno llama a un modelo. Cada claim lleva un código distinto en cada lanzamiento, para que el agente no vea lo que respondió la vez anterior. En LangSmith es el campo `thread_id` de la respuesta.
+
+### Comprobar que aguanta
+
+Las notas no dicen si el agente se para cuando debe o si sobrevive a un corte. Eso lo mira esta prueba, con respuestas inventadas en lugar del modelo, así que es gratis:
+
+```
+uv run python 4-agent_langgraph_checkpoints/check_durability.py
+```
+
+Comprueba que se para solo por encima de 1.000 $, que sigue donde estaba después de cortar el programa a la fuerza, que un pago cortado se puede terminar y que nunca paga dos veces. Todas las líneas tienen que poner `PASS`. Usa tu base de datos y al terminar borra lo que ha guardado.
+
+### Si lo llevas a producción: una tabla propia para las ejecuciones
+
+En `agent_evals` hay cinco tablas. `payments` es nuestra, y las otras cuatro (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes` y `checkpoint_migrations`) las crea LangGraph. Los datos de un claim se relacionan por su `thread_id`, pero ninguna tabla tiene una sola fila por ejecución, y no hay claves foráneas. La base de datos no impediría, por ejemplo, un pago de una ejecución que no existe.
+
+Para este repo es suficiente. En producción, crea una tabla propia, por ejemplo `claim_runs`, con una fila por ejecución, y haz que `payments` apunte a ella con una clave foránea:
+
+```
+claim_runs (thread_id, claim_id, status, created_at, decided_at, approved_at, approved_by, updated_at)
+    ↑
+payments (thread_id → claim_runs, amount, paid_at)
+```
+
+Así solo se puede pagar una ejecución que existe, y saber qué claims esperan una firma es una consulta sencilla a tu tabla, sin depender de cómo guarda LangGraph sus datos por dentro. No cambies las tablas de LangGraph: una actualización de la librería podría fallar.
+
+**Guarda también las fechas en tu tabla.** En las de LangGraph cuesta encontrarlas: `checkpoints` la tiene dentro de un JSON, y `checkpoint_writes` y `checkpoint_blobs` no tienen ninguna.
+
+| Columna | Para qué sirve |
+| --- | --- |
+| `created_at` | Cuándo entró el claim |
+| `decided_at` | Cuándo decidió el agente |
+| `approved_at` y `approved_by` | Cuándo se firmó y quién |
+| `updated_at` | El último cambio |
+| `paid_at` (en `payments`) | Cuándo se pagó |
+
+Con ellas puedes responder a lo que importa al negocio: cuánto espera un cliente a que alguien firme, o qué claims llevan más de 24 horas parados. Dos consejos:
+
+- **Usa `TIMESTAMPTZ`, no `TIMESTAMP`.** Guarda el instante exacto, sin líos entre la hora local y UTC.
+- **Deja que la hora de creación la ponga la base de datos**, con `DEFAULT now()`, como ya hace `paid_at` en este repo.
+
+Mientras tanto, esta consulta saca la fecha de cada punto de guardado. Se lanza en el SQL Editor de Supabase y solo lee:
+
+```sql
+SELECT thread_id,
+       metadata->>'step' AS step,
+       (checkpoint->>'ts')::timestamptz AS saved_at
+FROM agent_evals.checkpoints
+ORDER BY saved_at;
+```
+
+No la uses para saber cuándo se escribió algo en `checkpoint_writes`: esas filas cuelgan de un punto de guardado anterior. Una firma, por ejemplo, saldría con la hora en que empezó la espera.
+
+**Decide cuánto tiempo guardas los datos.** LangGraph añade filas y no borra las antiguas. Es útil como historial, pero las tablas crecen con cada ejecución.
+
 ## Probar otros modelos
 
 Los modelos están en la lista `MODELS` de `shared/settings.py`, cada uno con su nivel de razonamiento (cuánto «piensa» antes de responder). Un experimento lanzado normalmente usa **el primero de la lista**. Para probar otro, añádelo con el nombre que tiene en OpenRouter.
@@ -248,13 +406,13 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmi
 
 - **`data/`** contiene las reclamaciones, las pólizas y las respuestas del tramitador.
 - **`experiments/`** contiene una carpeta por experimento y los comandos para comparar.
-  - Cada carpeta tiene un `run_langsmith.py` corto, con solo lo que hace distinto a ese experimento. La 3 tiene además `memory.py`, que prepara la memoria, y `show_memory.py`, que la enseña.
+  - Cada carpeta tiene un `run_langsmith.py` corto, con solo lo que hace distinto a ese experimento. La 3 tiene además `memory.py`, que prepara la memoria, y `show_memory.py`, que la enseña. La 4 tiene `graph.py` (el grafo), `database.py` (la base de datos), `show_checkpoints.py` y `check_durability.py`.
   - `shared/` contiene lo que usan todos:
     - `settings.py`: los ajustes (modelos, repeticiones, número de claims y dataset por defecto). Es el que más vas a tocar.
     - `claims.py`: carga los claims del dataset elegido.
-    - `prompts.py` y `tools.py`: las instrucciones y las herramientas de los agentes. `payout_calculator.py` tiene las reglas de la calculadora.
-    - `model.py` y `agent.py`: la llamada al modelo y la ejecución del agente en un claim.
-    - `scoring.py` y `reports.py`: las notas y lo que ves al terminar.
+    - `prompts.py` y `tools.py`: las instrucciones y las herramientas de los agentes. `payout_calculator.py` tiene las reglas de la calculadora y el límite a partir del cual hace falta una firma.
+    - `model.py` y `agent.py`: la llamada al modelo y la ejecución del agente en un claim. `structured_decision.py` le pide la decisión con un formato fijo (experimentos 0 y 4).
+    - `scoring.py` y `reports.py`: las notas y lo que ves al terminar. `score_guide.py` explica cada nota.
     - `langsmith_run.py`: sube los claims, lanza el experimento y lo puntúa.
 
 ## Crear tu propio experimento

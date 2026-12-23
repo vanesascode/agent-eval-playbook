@@ -8,7 +8,7 @@ This repo is a complete example of how to do it. The case is a travel insurance 
 
 ## The experiments
 
-There are four versions of the agent. Each one adds a single thing to the one before, so you can see what each piece contributes.
+There are five versions of the agent. Each one adds a single thing to a simpler one, so you can see what each piece contributes.
 
 | Folder | What it tests |
 | --- | --- |
@@ -16,6 +16,7 @@ There are four versions of the agent. Each one adds a single thing to the one be
 | `1-agent_1_tool` | An agent with a tool to record its decision |
 | `2-agent_2_tools` | The previous one, plus a payout calculator |
 | `3-agent_3_tools_rag` | The previous one, plus a memory where it can look up facts (RAG) |
+| `4-agent_langgraph_checkpoints` | Number 2, without the memory, built with LangGraph: it saves every step and stops if a person has to approve |
 
 **The folder name is the name of the experiment.** It's the one you use in every command, and also the one that appears in LangSmith.
 
@@ -139,8 +140,62 @@ The others help you understand why it fails:
 | `precision` | When it approves, is it right to approve? |
 | `recall` | Of the claims that should be approved, how many does it approve? |
 | `kappa` | Does it do better than chance? 1 is perfect and 0 is the same as chance. |
-| `straight_through` | What share of the claims does it settle without passing them to a person? |
+| `straight_through` | What share of the claims does it decide without using `refer`? |
+| `needs_approval` | What share of the claims does a person have to approve before they are paid? |
+| `unsupervised_mistakes` | How much money would it pay wrong with nobody checking? |
 | `found_fact` | Did it find the fact it needed in its memory? Only appears in experiment 3 with `even-harder`. |
+
+### What a good score looks like
+
+| Score | From… to… | Better | Why |
+| --- | --- | --- | --- |
+| `accuracy` | 0 to 1 | High | Each claim it gets right is one that nobody has to correct. |
+| `decision_accuracy` | 0 to 1 | High | It is never below `accuracy`. If it is far above it, the agent decides well but works out the amounts badly. |
+| `precision` | 0 to 1 | High | If it is low, it pays claims it shouldn't. |
+| `recall` | 0 to 1 | High | If it is low, customers who should be paid are not. Read it with `precision`: approving everything gives a `recall` of 1. |
+| `kappa` | -1 to 1 | High | 1 is perfect, 0 is the same as chance and below 0 is worse than chance. |
+| `cost_of_mistakes` | $0 and up | Low | It is money lost. |
+| `unsupervised_mistakes` | $0 up to `cost_of_mistakes` | Low | It is paid before anyone can stop it. |
+| `needs_approval` | 0 to 1 | Close to the perfect agent | Higher is more work for people; lower can mean that it didn't approve claims it should have. |
+| `straight_through` | 0 to 1 | Close to the perfect agent | Lower, it passes on work it could do. Higher, it decides claims it should have passed to a person. |
+| `found_fact` | 0 to 1 | High | Without the fact, the agent can only guess. |
+| `llm_cost` | $0 and up | Low | Only between agents that are right about as often: a cheap one that makes mistakes ends up expensive. |
+
+`cost_of_mistakes`, `unsupervised_mistakes` and `llm_cost` are sums: only compare runs with the same number of claims.
+
+**The perfect agent** is one that gets everything right. It is the target for the two scores where the ideal is neither the highest nor the lowest value. With the 25 claims it would get:
+
+| Dataset | `needs_approval` | `straight_through` |
+| --- | --- | --- |
+| `harder` | 0.48 | 0.76 |
+| `even-harder` | 0.20 | 0.92 |
+
+There's no need to memorise this: when you compare, it is in the `(perfect agent)` row, and each score is explained below the table.
+
+### Payouts over $1,000 need a person's approval
+
+In a real insurance company, an agent shouldn't pay out a lot of money without anyone looking. So every experiment follows the same rule: if the agent approves more than $1,000, a person has to approve it before it is paid. It isn't the same as `refer`:
+
+| What happens | What is done | Who chooses it |
+| --- | --- | --- |
+| The agent is sure and it's $1,000 or less | It is paid | The agent |
+| The agent is sure, but it's more than $1,000 | A person reviews and approves it | The code, always |
+| The agent doesn't know what to do (`refer`) | A person decides | The agent |
+| The policy doesn't cover it (`decline`) | It is declined | The agent |
+
+The code applies the rule, not the model, which could forget it. In experiments 0 to 3 nobody is approving anything: they only mark which claims would need it. Number 4 does stop and wait. The agent's answer is still `approve` with its amount, so the other scores don't change.
+
+Two scores come from this, and they are best read together. **`unsupervised_mistakes`** is the part of `cost_of_mistakes` that nobody would see in time: the wrong payments of $1,000 or less. **`needs_approval`** is the work that this safety costs. For example, with these mistakes:
+
+| The agent's mistake | `cost_of_mistakes` | `unsupervised_mistakes` |
+| --- | --- | --- |
+| It pays $1,836 instead of $1,336 | $500 | $0, the person who approves it sees it |
+| It pays $400 on a claim to decline | $400 | $400, nobody sees it |
+| It uses `refer` on a clear case | $50 | $0, nothing is paid |
+
+We assume that the person notices the mistake, and in real life that doesn't always happen. The limit is `APPROVAL_LIMIT`, in `shared/payout_calculator.py`.
+
+### How many times to run it
 
 The same model can answer differently each time, so don't trust a single run, or 5 claims. To draw conclusions, use `TINY = False` and `N_TIMES = 3`.
 
@@ -205,6 +260,109 @@ agent  ←  the 10 most similar facts  ←  Qdrant MCP server  ←  qdrant_data
 
 The server also offers `qdrant-store`, for saving facts. It's only used to fill the memory. During the experiment the server starts in read-only mode, a new one for each claim, so the agent can't change the memory.
 
+## The checkpoints of experiment 4
+
+The agent in experiment 4 works with the same calculator as number 2, but it is written as a LangGraph graph: a series of connected steps. After each step it saves its state (a *checkpoint*) in a Postgres database in [Supabase](https://supabase.com), which has a free plan.
+
+```
+agent ⇄ tools → decide → approves over $1,000? ─ yes → approval (waits for a person) → pay
+                                               └ no  → pay
+```
+
+If it is `refer` or `decline`, it ends after `decide`, with nothing paid. The payments aren't real: each one is just a row in a table.
+
+This brings two things the others don't have. **It really stops** when a person has to approve, and it can wait for hours or days. And **if the program is cut short**, it goes on from the last step saved.
+
+### Set it up
+
+1. Create a project in Supabase, with a password of letters and numbers only. One you already have will do too: everything is saved in a schema of its own, `agent_evals`.
+2. Click **Connect**, then **Direct**, and choose **Session pooler**. Copy the address and put your password where it says `[YOUR-PASSWORD]`.
+3. Paste it in your `.env`, in `DATABASE_URL`.
+
+The tables are created automatically. A free project pauses after a week without use; if it doesn't connect, check it in Supabase.
+
+### Run it and compare it
+
+```
+uv run python 4-agent_langgraph_checkpoints/run_langsmith.py --dataset harder
+uv run python compare_experiments_from_langsmith.py 2-agent_2_tools 4-agent_langgraph_checkpoints --dataset harder
+```
+
+The score is given at `decide`, so a claim counts even if it is left waiting for approval. `harder` is the dataset with the most high payouts: 12 of 25, against 5 in `even-harder`.
+
+**Compare it with number 2, and expect similar scores.** The agent knows the same: saving the steps gives it no new information. If they are similar, that's a good sign: you have added pauses and recovery without making the decisions worse. `speed` includes the time it takes to save to the database.
+
+### See the claims that are waiting, and approve them
+
+The first command lists the ones that are waiting, the second shows the steps saved for one of them, and the third approves it and pays it.
+
+```
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"
+```
+
+Approving and paying are two steps. If the program is cut short right between them, the approval is saved but the claim isn't paid. The list shows it apart, as `NOT PAID`, and it is finished like this, without approving it again:
+
+```
+uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --finish
+```
+
+None of them calls a model. Each claim has a different code in every run, so that the agent doesn't see what it answered the time before. In LangSmith it is the `thread_id` field of the answer.
+
+### Check that it holds up
+
+The scores don't tell you whether the agent stops when it should, or survives a crash. This test does, with made-up answers in place of the model, so it's free:
+
+```
+uv run python 4-agent_langgraph_checkpoints/check_durability.py
+```
+
+It checks that it only stops over $1,000, that it goes on where it was after the program is killed, that a payment cut short can be finished, and that it never pays twice. Every line has to say `PASS`. It uses your database, and deletes what it saved when it finishes.
+
+### If you take it to production: a table of your own for the runs
+
+There are five tables in `agent_evals`. `payments` is ours, and the other four (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes` and `checkpoint_migrations`) are created by LangGraph. The data of a claim is related by its `thread_id`, but no table has a single row per run, and there are no foreign keys. The database wouldn't prevent, for example, a payment for a run that doesn't exist.
+
+For this repo it's enough. In production, create a table of your own, for example `claim_runs`, with one row per run, and make `payments` point to it with a foreign key:
+
+```
+claim_runs (thread_id, claim_id, status, created_at, decided_at, approved_at, approved_by, updated_at)
+    ↑
+payments (thread_id → claim_runs, amount, paid_at)
+```
+
+That way only a run that exists can be paid, and finding out which claims are waiting for approval is a simple query to your own table, without depending on how LangGraph stores its data inside. Don't change LangGraph's tables: an update of the library could fail.
+
+**Keep the dates in your table too.** In LangGraph's tables they are hard to find: `checkpoints` has it inside a JSON, and `checkpoint_writes` and `checkpoint_blobs` have none.
+
+| Column | What it's for |
+| --- | --- |
+| `created_at` | When the claim came in |
+| `decided_at` | When the agent decided |
+| `approved_at` and `approved_by` | When it was approved, and by whom |
+| `updated_at` | The last change |
+| `paid_at` (in `payments`) | When it was paid |
+
+With them you can answer what matters to the business: how long a customer waits for someone to approve, or which claims have been stuck for more than 24 hours. Two tips:
+
+- **Use `TIMESTAMPTZ`, not `TIMESTAMP`.** It stores the exact moment, with no confusion between local time and UTC.
+- **Let the database set the creation time**, with `DEFAULT now()`, as `paid_at` already does in this repo.
+
+In the meantime, this query gets the date of each checkpoint. Run it in Supabase's SQL Editor; it only reads:
+
+```sql
+SELECT thread_id,
+       metadata->>'step' AS step,
+       (checkpoint->>'ts')::timestamptz AS saved_at
+FROM agent_evals.checkpoints
+ORDER BY saved_at;
+```
+
+Don't use it to find out when something was written in `checkpoint_writes`: those rows hang from an earlier checkpoint. An approval, for example, would show the time when the wait began.
+
+**Decide how long you keep the data.** LangGraph adds rows and doesn't delete the old ones. It's useful as a history, but the tables grow with every run.
+
 ## Try other models
 
 The models are in the `MODELS` list in `shared/settings.py`, each with its reasoning effort (how much it "thinks" before answering). An experiment run the normal way uses **the first one in the list**. To try another one, add it with the name it has in OpenRouter.
@@ -248,13 +406,13 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmi
 
 - **`data/`** holds the claims, the policies and the handler's answers.
 - **`experiments/`** holds one folder per experiment and the commands to compare them.
-  - Each folder has a short `run_langsmith.py`, with only what makes that experiment different. Folder 3 also has `memory.py`, which prepares the memory, and `show_memory.py`, which shows it.
+  - Each folder has a short `run_langsmith.py`, with only what makes that experiment different. Folder 3 also has `memory.py`, which prepares the memory, and `show_memory.py`, which shows it. Folder 4 has `graph.py` (the graph), `database.py` (the database), `show_checkpoints.py` and `check_durability.py`.
   - `shared/` holds what they all use:
     - `settings.py`: the settings (models, repetitions, number of claims and default dataset). It's the one you'll change the most.
     - `claims.py`: loads the claims of the chosen dataset.
-    - `prompts.py` and `tools.py`: the agents' instructions and tools. `payout_calculator.py` has the calculator's rules.
-    - `model.py` and `agent.py`: the call to the model, and running the agent on a claim.
-    - `scoring.py` and `reports.py`: the scores and what you see at the end.
+    - `prompts.py` and `tools.py`: the agents' instructions and tools. `payout_calculator.py` has the calculator's rules and the limit above which a person has to approve.
+    - `model.py` and `agent.py`: the call to the model, and running the agent on a claim. `structured_decision.py` asks it for the decision in a fixed format (experiments 0 and 4).
+    - `scoring.py` and `reports.py`: the scores and what you see at the end. `score_guide.py` explains each score.
     - `langsmith_run.py`: uploads the claims, runs the experiment and scores it.
 
 ## Create your own experiment

@@ -27,7 +27,7 @@ TINY = True  # True = only 5 claims, for a quicker/cheaper run; False = the 25
 N_TIMES = 1  # how many times the experiment is repeated (each repetition is one experiment in LangSmith)
 
 # The claims used when a script is run without --dataset: "harder" or "even-harder" (the list is in claims.py).
-DEFAULT_DATASET = "even-harder"
+DEFAULT_DATASET = "harder"
 
 # ---------------------------------------------------------------------------
 # LIMIT OF REQUESTS PER MINUTE (why it exists; the one that waits is TimedRateLimiter in model.py)
@@ -48,7 +48,6 @@ MODELS = [
     {"model": "openai/gpt-6-luna", "effort": "low"},
     {"model": "openai/gpt-6-luna", "effort": "medium"},
     {"model": "openai/gpt-6-luna", "effort": "high"},
-    # meta/muse-ember has no "none" (400 "Reasoning is mandatory..."): its lowest level is "minimal".
     {"model": "meta/muse-ember", "effort": "minimal"},
     {"model": "meta/muse-ember", "effort": "low"},
     {"model": "meta/muse-ember", "effort": "medium"},

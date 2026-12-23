@@ -34,8 +34,9 @@ from export_rationales_from_langsmith import (
     folder_of,
     names_from_command_line,
 )
-from shared.claims import DATASET_KEY
-from shared.scoring import run_scores, score_table
+from shared.claims import DATASET_KEY, claims, expected_output, is_tiny
+from shared.score_guide import MODELS_GUIDE, SCORE_GUIDE, guide_text
+from shared.scoring import perfect_scores, run_scores, score_table
 from shared.settings import MODELS, TINY
 
 
@@ -91,7 +92,13 @@ def compare(names):
             run_scores(score_table([(claim_id, by_claim[claim_id], expected_by_claim[claim_id]) for claim_id in sorted(shared_claims)]))
             for by_claim in repetitions
         ]).mean()
-    return pd.DataFrame(scores).T.round(3)
+    # The last row is the target: what an agent with all the right answers would get on these same claims.
+    scores["(perfect agent)"] = perfect_scores([(claim_id, expected_by_claim[claim_id]) for claim_id in sorted(shared_claims)])
+    table = pd.DataFrame(scores).T.round(3)
+    table = table[[name for name in SCORE_GUIDE if name in table.columns]]  # the same order as the guide
+    if table.drop("(perfect agent)").get("found_fact", pd.Series(dtype=float)).isna().all():
+        table = table.drop(columns="found_fact", errors="ignore")  # none of these experiments has a memory
+    return table
 
 
 def launch_numbers(projects, runs_by_project, examples_by_id, expected_by_claim):
@@ -210,6 +217,8 @@ def models_tables():
         row2.update({
             "precision": round(mean["precision"], 3),
             "kappa": round(mean["kappa"], 3),
+            "unsupervised_mistakes": round(mean["unsupervised_mistakes"], 2),
+            "needs_approval": round(mean["needs_approval"], 3),
             "straight_through": round(mean["straight_through"], 3),
             "found_fact": round(mean["found_fact"], 3) if "found_fact" in mean else "-",
             "llm_cost": round(mean["llm_cost"], 4),
@@ -229,6 +238,8 @@ def models_tables():
         row3.update({
             "precision": round(mean["precision"], 3),
             "kappa": round(mean["kappa"], 3),
+            "unsupervised_mistakes": round(mean["unsupervised_mistakes"], 2),
+            "needs_approval": round(mean["needs_approval"], 3),
             "straight_through": round(mean["straight_through"], 3),
             "found_fact": round(mean["found_fact"], 3) if "found_fact" in mean else None,
             "llm_cost": round(mean["llm_cost"], 4),
@@ -249,9 +260,11 @@ if __name__ == "__main__":
         print("Latest launch of each combination, one column for each repetition and one for the average (avg). speed is seconds a claim; llm_cost is what the whole queue costs once.\n")
         print(first.to_string())
         print("\ndecision_acc: decisions right (out of the claims). recall: the handler's approvals the model also approved (out of the handler's approvals).")
-        print("format_errors: unusable replies (bad JSON...) that had to be asked again, summed over the repetitions. failed: claims with no usable answer after 3 tries; they are not scored.")
-        print("found_fact: how often the agent's searches brought back the fact the claim needed (- when the agent has no memory or no claim needs a fact).\n")
+        print("mistakes is cost_of_mistakes, and decision_acc is decision_accuracy. A - means that the score does not apply.\n")
         print(second.to_string())
+        perfect = perfect_scores([(claim["claim_id"], expected_output(claim)) for claim in claims if is_tiny(claim) or not TINY])
+        print(f"\nAn agent with all the right answers would get: needs_approval {perfect['needs_approval']:.2f}, straight_through {perfect['straight_through']:.2f}.")
+        print(f"\n{guide_text(SCORE_GUIDE | MODELS_GUIDE)}")
         output = Path(__file__).parent / f"models_table_{DATASET_KEY}.csv"
         try:
             csv.to_csv(output, index=False, encoding="utf-8-sig")  # utf-8-sig: Excel opens it with the right accents
@@ -261,4 +274,7 @@ if __name__ == "__main__":
         raise SystemExit
     if len(names) < 2:
         raise SystemExit('Pass at least two experiment names, for example: 1-agent_1_tool 2-agent_2_tools, or --models')
-    print(compare(names).to_string())
+    table = compare(names)
+    print(table.to_string(na_rep="-"))
+    print("\n(perfect agent) is what an agent with all the right answers would get on these claims: the target to get close to.")
+    print("\n" + guide_text({name: score for name, score in SCORE_GUIDE.items() if name in table.columns}))

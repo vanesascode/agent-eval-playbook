@@ -21,7 +21,7 @@ ELECTRONICS_PLUS_LIMIT = ADD_ONS["electronics_plus"]["electronics_per_item_limit
 CASH_LIMIT = 100.0
 HOTEL_NIGHT_LIMIT = 350.0
 MEALS_PER_TRAVELER_PER_DAY = 35.0
-APPROVAL_LIMIT = 1000.0
+APPROVAL_LIMIT = 1000.0  # a payout over this needs a person's approval before it is paid
 
 Benefit = Literal[
     "trip_cancellation", "trip_interruption", "trip_delay", "baggage_delay", "baggage", "passport", "emergency_medical"
@@ -36,6 +36,11 @@ BENEFIT_MAXIMUM = {
     "passport": "passport_max",
     "emergency_medical": "emergency_medical_max",
 }
+
+
+def over_approval_limit(payout: float) -> bool:
+    """Whether a payout is so high that a person has to approve it. The rule is written only here."""
+    return payout > APPROVAL_LIMIT
 
 
 class Line(BaseModel):
@@ -176,4 +181,4 @@ def work_out_payout(policy: dict, benefit: Benefit, lines: list[Line], paid_by_o
         total = 0.0
 
     payout = round(total, 2)
-    return {"calculation": calculation, "payout": payout, "needs_sign_off": payout > APPROVAL_LIMIT}
+    return {"calculation": calculation, "payout": payout, "needs_sign_off": over_approval_limit(payout)}

@@ -3,7 +3,7 @@
     uv run python run_langsmith.py                             the DEFAULT_DATASET of settings.py
     uv run python run_langsmith.py --dataset even-harder       another one
 
-The same option works in every script: the four experiments, run_experiment_with_various_models.py,
+The same option works in every script: the experiments, run_experiment_with_various_models.py,
 compare_experiments_from_langsmith.py and export_rationales_from_langsmith.py.
 
 To add a dataset: a folder in data/evals/ with claims.json, decisions.json and policies.json, and an entry in DATASETS.

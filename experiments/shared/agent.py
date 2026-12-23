@@ -4,6 +4,7 @@ import time
 
 from shared.model import call_cost, waited_so_far
 from shared.prompts import make_user_prompt
+from shared.reports import show_answer
 from shared.tools import recorded
 
 
@@ -23,5 +24,5 @@ def build_answer(claim, messages, seconds):
     answer = recorded.get(claim["claim_id"], {"decision": "refer", "payout": 0.0, "rationale": "Nothing recorded"})
     # The cost is what OpenRouter charged for the model calls (it comes in each AI message). Messages that are not from the AI (system, user, tool) are ignored.
     cost = call_cost(messages)
-    print(f"{claim['claim_id']}: {answer['decision']} ${answer['payout']:,.2f}")
+    show_answer(claim["claim_id"], answer)
     return {**answer, "cost": cost, "seconds": round(seconds, 2)}
