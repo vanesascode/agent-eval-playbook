@@ -34,7 +34,7 @@ Scaling with agents is cheap to program, but expensive or fragile if you don't r
 
 Every command is run from the `experiments` folder.
 
-**1. Remove the limit of requests per minute.** In `shared/settings.py`, set `MAX_REQUESTS_PER_MINUTE = None`. With the limit on, the calls of all the agents go out one by one, and working several claims at once saves hardly any time. [What this limit is](#the-limit-of-requests-per-minute).
+**1. Check that there is no limit of requests per minute.** In `shared/settings.py` it has to say `MAX_REQUESTS_PER_MINUTE = None`, which is how it comes. With the limit on, the calls of all the agents go out one by one, and working several claims at once saves hardly any time. [What this limit is](#the-limit-of-requests-per-minute).
 
 **2. Start small**, with `TINY = True` (5 claims):
 
@@ -100,14 +100,14 @@ There are two layers of retries, one inside the other. An agent makes several ca
 
 Every time an agent asks the model something, it sends a **request** over the internet to OpenRouter, the service that gives us access to the models. A single claim needs several. So that nobody overloads it, a service like that can accept only so many requests per minute from each customer. To the ones over the limit it replies with an error, **429 Too Many Requests**, which means "you are going too fast, try again later".
 
-There are two ways to deal with it, and this repo uses both:
+There are two ways to deal with it, and this repo has both:
 
-- **Before: go slower, so that the error doesn't come.** This is `MAX_REQUESTS_PER_MINUTE`, in `shared/settings.py`. It's a brake of our own, not OpenRouter's. With 18, the program lets out one request every 3.3 seconds or so, and the others wait their turn.
+- **Before: go slower, so that the error doesn't come.** This is `MAX_REQUESTS_PER_MINUTE`, in `shared/settings.py`. It's a brake of our own, not OpenRouter's, and it comes turned off (`None`). If you set it to 18, the program lets out one request every 3.3 seconds or so, and the others wait their turn.
 - **After: if the error comes all the same, wait and try again.** Those are the retries of the previous section.
 
-**Why remove it here.** All the agents share the brake. It's like opening five checkouts in a supermarket with a single door that lets in one customer every 3.3 seconds: four of them are nearly always empty. With `None` there is no brake, and only the retries protect you.
+**Why it's off.** All the agents would share the brake. It's like opening five checkouts in a supermarket with a single door that lets in one customer every 3.3 seconds: four of them are nearly always empty. Without it, only the retries protect you. In our test, 25 claims at once got no 429 at all.
 
-**How to know if you need it.** Look at `replies_429`: it counts how many times OpenRouter said "too fast". If it's 0 or almost, you can do without the brake. If it's high, lower `MAX_CONCURRENCY` or put the brake back.
+**How to know if you need it.** Look at `replies_429`: it counts how many times OpenRouter said "too fast". If it's 0 or almost, you can go on without the brake. If it's high, which can happen with a new account, lower `MAX_CONCURRENCY` or turn the brake on with `MAX_REQUESTS_PER_MINUTE = 18`.
 
 ## Test it for free
 

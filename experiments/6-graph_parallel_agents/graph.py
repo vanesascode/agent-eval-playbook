@@ -19,6 +19,7 @@ from langgraph.errors import NodeError
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, RetryPolicy, Send
 
+from shared.colors import style
 from shared.model import measure_calls
 from shared.scoring import needs_approval
 
@@ -83,7 +84,7 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
                 answer = claim_agent(claim)
         except Exception as error:
             attempt["error"] = f"{type(error).__name__}: {' '.join(str(error).split())}"
-            print(f"{claim['claim_id']}: attempt {len(attempts[claim['claim_id']])} failed. {attempt['error'][:150]}")
+            print(style(f"{claim['claim_id']}: attempt {len(attempts[claim['claim_id']])} failed. {attempt['error'][:150]}", "warning"))
             raise  # it is noted, but the error has to reach LangGraph: it is what makes it try again
         finally:
             attempt.update(finished=now(), replies_429=meter.replies_429, seconds=round(meter.seconds, 2), waited=round(meter.waited, 2))
@@ -100,7 +101,7 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
     def give_up(claim: dict, error: NodeError):
         """The claim has used up its attempts. Without this step, the error would stop the graph and ALL the answers would be lost."""
         tries = attempts[claim["claim_id"]]
-        print(f"{claim['claim_id']}: FAILED after {len(tries)} attempts. The others go on")
+        print(style(f"{claim['claim_id']}: FAILED after {len(tries)} attempts. The others go on", "bad"))
         failed = {
             "claim_id": claim["claim_id"],
             "attempts": tries,

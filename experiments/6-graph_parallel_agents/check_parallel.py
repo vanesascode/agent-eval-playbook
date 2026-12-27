@@ -16,6 +16,7 @@ from openai import RateLimitError
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
 from graph import RETRY, build_dispatcher, run_dispatcher, show_summary  # noqa: E402
+from shared.colors import pass_or_fail  # noqa: E402
 from shared.model import note_reply, note_wait  # noqa: E402
 from shared.reports import most_at_once, show_timeline, timeline_rows  # noqa: E402
 from shared.scoring import run_scores, score_table  # noqa: E402
@@ -30,7 +31,7 @@ results = []
 def check(what, passed):
     """Note one result and print it."""
     results.append(passed)
-    print(f"{'PASS' if passed else 'FAIL'}  {what}", flush=True)
+    print(f"{pass_or_fail(passed)}  {what}", flush=True)
 
 
 def make_agent(failures=None):

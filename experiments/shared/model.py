@@ -66,7 +66,7 @@ class TimedRateLimiter(InMemoryRateLimiter):
     """LangChain's limiter (InMemoryRateLimiter), which also notes how many seconds it has made us wait.
 
     Why: the `seconds_per_claim` score has to measure what the MODEL takes. If we did not subtract the wait for the
-    limit, every row would show ~3.3 s and we would not see that `high` is slower than `none`.
+    limit (when it is on), every row would show ~3.3 s and we would not see that `high` is slower than `none`.
     """
 
     def acquire(self, *, blocking=True):
@@ -102,7 +102,7 @@ def build_llm(**options):
         base_url=OPENROUTER_BASE_URL,
         api_key=os.getenv("OPENROUTER_API_KEY"),
         reasoning_effort=REASONING_EFFORT,
-        # Wait between calls so as not to go over MAX_REQUESTS_PER_MINUTE (OpenRouter's limit for new accounts, error 429).
+        # Wait between calls so as not to go over MAX_REQUESTS_PER_MINUTE (None = no wait).
         # Explained in settings.py.
         rate_limiter=rate_limiter,
         timeout=120,

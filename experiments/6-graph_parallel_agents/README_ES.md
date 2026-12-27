@@ -34,7 +34,7 @@ Escalar con agentes es barato de programar, pero caro o frágil si no respetas l
 
 Todos los comandos se lanzan desde la carpeta `experiments`.
 
-**1. Quita el límite de peticiones por minuto.** En `shared/settings.py`, pon `MAX_REQUESTS_PER_MINUTE = None`. Con el límite puesto, las llamadas de todos los agentes salen de una en una, y trabajar varios claims a la vez casi no ahorra tiempo. [Qué es este límite](#el-límite-de-peticiones-por-minuto).
+**1. Comprueba que no hay límite de peticiones por minuto.** En `shared/settings.py` tiene que poner `MAX_REQUESTS_PER_MINUTE = None`, que es como viene. Con el límite puesto, las llamadas de todos los agentes salen de una en una, y trabajar varios claims a la vez casi no ahorra tiempo. [Qué es este límite](#el-límite-de-peticiones-por-minuto).
 
 **2. Empieza con pocos**, con `TINY = True` (5 claims):
 
@@ -100,14 +100,14 @@ Hay dos capas de reintentos, una dentro de la otra. Un agente hace varias llamad
 
 Cada vez que un agente le pregunta algo al modelo, envía una **petición** por internet a OpenRouter, el servicio que nos da acceso a los modelos. Un solo claim necesita varias. Para que nadie lo sature, un servicio así puede aceptar solo cierto número de peticiones por minuto de cada cliente. A las que se pasan les responde con un error, **429 Too Many Requests**, que significa «vas demasiado rápido, prueba más tarde».
 
-Hay dos formas de tratarlo, y este repo usa las dos:
+Hay dos formas de tratarlo, y este repo tiene las dos:
 
-- **Antes: ir más despacio, para que el error no llegue.** Es `MAX_REQUESTS_PER_MINUTE`, en `shared/settings.py`. Es un freno nuestro, no de OpenRouter. Con 18, el programa deja salir una petición cada 3,3 segundos, más o menos, y las demás esperan su turno.
+- **Antes: ir más despacio, para que el error no llegue.** Es `MAX_REQUESTS_PER_MINUTE`, en `shared/settings.py`. Es un freno nuestro, no de OpenRouter, y viene apagado (`None`). Si pones 18, el programa deja salir una petición cada 3,3 segundos, más o menos, y las demás esperan su turno.
 - **Después: si el error llega de todas formas, esperar y volver a probar.** Son los reintentos del apartado anterior.
 
-**Por qué quitarlo aquí.** Todos los agentes comparten el freno. Es como abrir cinco cajas en un supermercado con una sola puerta, que deja entrar a un cliente cada 3,3 segundos: casi siempre hay cuatro cajas vacías. Con `None` no hay freno, y solo te protegen los reintentos.
+**Por qué está apagado.** Todos los agentes compartirían el freno. Es como abrir cinco cajas en un supermercado con una sola puerta, que deja entrar a un cliente cada 3,3 segundos: casi siempre hay cuatro cajas vacías. Sin él, solo te protegen los reintentos. En nuestra prueba, 25 claims a la vez no recibieron ningún 429.
 
-**Cómo saber si te hace falta.** Mira `replies_429`: cuenta cuántas veces OpenRouter ha dicho «demasiado rápido». Si es 0 o casi, puedes ir sin freno. Si es alto, baja `MAX_CONCURRENCY` o vuelve a poner el freno.
+**Cómo saber si te hace falta.** Mira `replies_429`: cuenta cuántas veces OpenRouter ha dicho «demasiado rápido». Si es 0 o casi, puedes seguir sin freno. Si es alto, algo que puede pasar con una cuenta nueva, baja `MAX_CONCURRENCY` o enciende el freno con `MAX_REQUESTS_PER_MINUTE = 18`.
 
 ## Probarlo gratis
 

@@ -6,6 +6,8 @@ Cuando construyes un agente de IA, probarlo un par de veces a mano no te dice si
 
 Este repo es un ejemplo completo de cómo hacerlo. El caso es una aseguradora de viajes: el agente lee una reclamación (un *claim*) y decide si la aprueba (`approve`), la rechaza (`decline`) o la pasa a una persona (`refer`). Si la aprueba, también calcula cuánto hay que pagar. Después comparamos su respuesta con la que dio un tramitador humano.
 
+![Recorrido por el repo: leer la guía, lanzar un experimento, ver los gráficos, abrir los pasos en LangSmith y comparar dos lanzamientos](docs/images/demo.gif)
+
 ## Los experimentos
 
 Hay seis versiones del agente. Cada una añade una sola cosa a otra más sencilla, y así se puede ver qué aporta cada pieza.
@@ -30,6 +32,40 @@ La primera palabra del nombre dice cómo está construido:
 `create_agent` también crea por dentro un grafo de LangGraph (el modelo y las herramientas, en bucle). La diferencia es quién lo define.
 
 Los tres últimos tienen su propia guía, dentro de su carpeta: [4: la memoria](experiments/4-agent_calculator_rag/README_ES.md), [5: la firma de una persona](experiments/5-graph_agent_human_approval/README_ES.md) y [6: varios agentes a la vez](experiments/6-graph_parallel_agents/README_ES.md).
+
+## Comandos principales
+
+Un resumen para tenerlos a mano. Se lanzan desde la carpeta `experiments`, y más abajo se explica cada uno con detalle. Si es tu primera vez, empieza por [preparar el repo](#preparar-el-repo).
+
+**De pago, porque llaman al modelo:**
+
+```
+# Lanzar un experimento (cambia la carpeta por la que quieras)
+uv run python 3-agent_calculator/run_langsmith.py
+
+# Lanzar un experimento con todos los modelos de la lista MODELS
+uv run python run_experiment_with_various_models.py 3-agent_calculator
+```
+
+**Gratis, porque solo leen de LangSmith:**
+
+```
+# Ver qué lanzamientos tienes guardados, y sus nombres
+uv run python list_runs_from_langsmith.py
+
+# Comparar las notas de dos o más experimentos
+uv run python compare_experiments_from_langsmith.py 2-agent_basic 3-agent_calculator
+
+# Comparar todos los modelos que has probado
+uv run python compare_experiments_from_langsmith.py --models
+
+# Guardar en un CSV por qué decidió cada cosa
+uv run python export_rationales_from_langsmith.py 3-agent_calculator
+```
+
+Todos usan los claims de `DEFAULT_DATASET`, menos `list_runs_from_langsmith.py`, que enseña los de los dos datasets. Para usar otros, añade `--dataset even-harder` al final.
+
+Con más detalle: [lanzar](#tu-primera-evaluación), [elegir los claims](#elegir-los-claims), [comparar](#comparar-experimentos), [leer por qué decidió](#leer-por-qué-decidió-cada-cosa) y [probar modelos](#probar-otros-modelos). Los experimentos 4, 5 y 6 tienen además comandos propios, en la guía de su carpeta.
 
 ## Preparar el repo
 
@@ -89,12 +125,31 @@ Después compáralos:
 uv run python compare_experiments_from_langsmith.py 2-agent_basic 3-agent_calculator
 ```
 
-Sale una tabla con una fila por experimento y una columna por nota. Esta es una versión recortada, con números inventados:
+Cada experimento recibe una letra, para que las tablas no sean tan anchas. Las notas salen en tres tablas: si decide bien, qué cuestan sus errores, y qué cuesta y cuánto tarda. Esta es una versión recortada, con números inventados:
 
 ```
-                     accuracy  cost_of_mistakes  llm_cost
-2-agent_basic            0.60            2100.0     0.020
-3-agent_calculator       0.88             350.0     0.025
+A = 2-agent_basic-openai-gpt-6-luna-none-5d0c1b7e
+B = 3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a
+
+Does it decide well?
+
+         accuracy  decision_accuracy
+A            0.60               0.80
+B            0.88               0.92
+perfect      1.00               1.00
+
+What do its mistakes cost, and how much work does it leave to people?
+
+         cost_of_mistakes
+A                  2100.0
+B                   350.0
+perfect               0.0
+
+What does it cost, and how long does it take?
+
+   llm_cost  seconds_per_claim
+A     0.020               3.10
+B     0.025               3.80
 ```
 
 Aquí la calculadora habría merecido la pena: el agente acierta más y sus errores cuestan mucho menos, a cambio de gastar un poco más en el modelo.
@@ -185,14 +240,14 @@ Las demás ayudan a entender por qué falla:
 | `needs_approval` | 0 a 1 | Cerca del agente perfecto | Más alta es más trabajo para las personas; más baja puede ser que no aprobó claims que debía. |
 | `straight_through` | 0 a 1 | Cerca del agente perfecto | Más baja, pasa trabajo que podía hacer. Más alta, decide claims que debía pasar a una persona. |
 | `found_fact` | 0 a 1 | Alta | Sin el dato, el agente solo puede adivinar. |
-| `llm_cost` | 0 \$ en adelante | Baja | Solo entre agentes que aciertan parecido: uno barato que se equivoca sale caro. |
+| `llm_cost` | 0 \$ en adelante | Baja | Solo entre agentes que aciertan parecido: uno barato que se equivoca sale caro. [Cuidado con la caché](#cuidado-con-el-coste-el-segundo-lanzamiento-puede-salir-más-barato). |
 | `seconds_per_claim` | 0 en adelante | Baja | El cliente espera menos. Trabajar varios claims a la vez no la baja. |
 | `slowest_claim` | 0 en adelante | Baja | Un lote nunca puede tardar menos que esto. |
 | `seconds_per_run` | `slowest_claim` en adelante | Baja | Es lo que baja al trabajar varios claims a la vez. |
 | `replies_429` | 0 en adelante | Baja | Cada una es una llamada que hubo que repetir. Muchas indican demasiados agentes a la vez. |
 | `retried_claims` | 0 en adelante | Baja | Las llamadas del intento fallido se pagan, y `llm_cost` no las incluye. |
 
-Los tiempos no incluyen la espera por nuestro propio límite de peticiones por minuto, salvo `seconds_per_run`.
+Si activas el límite de peticiones por minuto (`MAX_REQUESTS_PER_MINUTE`), los tiempos no incluyen esa espera, salvo `seconds_per_run`.
 
 `cost_of_mistakes`, `unsupervised_mistakes`, `llm_cost`, `seconds_per_run`, `replies_429` y `retried_claims` son del lanzamiento entero: compara solo lanzamientos con el mismo número de claims.
 
@@ -203,7 +258,39 @@ Los tiempos no incluyen la espera por nuestro propio límite de peticiones por m
 | `harder` | 0.48 | 0.76 |
 | `even-harder` | 0.20 | 0.92 |
 
-No hace falta que te lo aprendas: al comparar, sale en la fila `(perfect agent)`, y debajo de la tabla se explica cada nota.
+No hace falta que te lo aprendas: al comparar, sale en la fila `perfect`, y debajo de las tablas se explica cada nota.
+
+### Cuidado con el coste: el segundo lanzamiento puede salir más barato
+
+**Si lanzas dos experimentos seguidos, el segundo puede costar bastante menos sin ser mejor.** Se debe al *prompt caching*.
+
+**Qué es el *prompt caching*.** El *prompt* es todo el texto que le enviamos al modelo en cada llamada. Aquí lleva las instrucciones, el texto de la póliza y el claim. Las instrucciones y la póliza son iguales en todas las llamadas; solo cambia el claim, que va al final:
+
+```
+Llamada 1:  [ instrucciones + póliza ]  [ claim 1 ]
+Llamada 2:  [ instrucciones + póliza ]  [ claim 2 ]
+              ↑ igual que antes            ↑ nuevo
+```
+
+El modelo tiene que procesar todo ese texto antes de responder, y eso se paga. Para no repetir trabajo, el proveedor guarda un rato la parte del principio que ya ha procesado: es la **caché**. Si la siguiente llamada empieza por el mismo texto, lo reutiliza y **cobra esa parte mucho más barata**. Es como un profesor que ya se ha leído el libro: para la segunda pregunta solo tiene que leer la pregunta.
+
+**Solo se guarda el texto que enviamos, no las respuestas.** El modelo piensa cada claim de nuevo, así que la caché cambia el precio, pero no copia las decisiones. En este repo no hay que activarla: el proveedor lo hace solo.
+
+**Por qué engaña al comparar.** El primer lanzamiento llena la caché, y el segundo se la encuentra llena. Nos pasó con el experimento 6: el mismo agente, el mismo modelo y los mismos 25 claims, lanzados con cinco minutos de diferencia:
+
+| | Primero | Segundo |
+| --- | --- | --- |
+| Llamadas al modelo | 64 | 64 |
+| Parte del texto enviado que ya estaba en la caché | 81 % | 95 % |
+| `llm_cost` | 0.0119 | 0.0078 |
+
+El segundo costó un 34 % menos haciendo el mismo trabajo. El primero también aprovechó la caché, porque sus 64 llamadas comparten el principio, pero tuvo que llenarla.
+
+**Qué hacer para que no te engañe:**
+
+- **No elijas un agente por una diferencia pequeña de coste.** Puede deberse solo al orden en que los lanzaste.
+- **Para compararlos en igualdad,** lanza cada uno dos veces seguidas y compara los segundos lanzamientos. O deja pasar un buen rato entre uno y otro, para que la caché se borre: con este modelo dura unos 30 minutos, pero depende del proveedor.
+- **Para verlo en LangSmith,** abre una llamada al modelo y mira cuántos de sus tokens de entrada (los trozos en que se mide el texto) son `cache_read`: son los que salieron de la caché.
 
 ### Los pagos de más de 1.000 \$ necesitan una firma
 
@@ -293,7 +380,7 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmi
 
 ## Si algo falla
 
-- **Error `429`**: OpenRouter está recibiendo demasiadas peticiones tuyas. El repo espera entre llamadas para no hacer más de `MAX_REQUESTS_PER_MINUTE`, en `shared/settings.py`; si aun así te pasa, bájalo. En el experimento 6 también puedes bajar `MAX_CONCURRENCY`.
+- **Error `429`**: OpenRouter está recibiendo demasiadas peticiones tuyas. Puede pasar con una cuenta nueva. Pon `MAX_REQUESTS_PER_MINUTE = 18` en `shared/settings.py`: el repo esperará entre llamadas para no pasar de ese número. Si aun así te ocurre, bájalo. En el experimento 6, prueba antes a bajar `MAX_CONCURRENCY`.
 - **No se puede escribir el CSV**: ciérralo en Excel y repite el comando.
 - **«No experiment starting with...»**: ese experimento no se ha lanzado todavía con ese dataset, o falta `--dataset` en el comando.
 
@@ -308,6 +395,7 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmi
     - `prompts.py` y `tools.py`: las instrucciones y las herramientas de los agentes. `payout_calculator.py` tiene las reglas de la calculadora y el límite a partir del cual hace falta una firma.
     - `model.py` y `agent.py`: la llamada al modelo y la ejecución del agente en un claim. `structured_decision.py` le pide la decisión con un formato fijo (experimentos 1 y 5).
     - `scoring.py` y `reports.py`: las notas y lo que ves al terminar. `score_guide.py` explica cada nota.
+    - `colors.py`: los colores de la terminal. Si no los quieres, pon `NO_COLOR=1`.
     - `langsmith_run.py`: sube los claims, lanza el experimento y lo puntúa.
 
 ## Crear tu propio experimento

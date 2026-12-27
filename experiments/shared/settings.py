@@ -30,22 +30,20 @@ N_TIMES = 1  # how many times the experiment is repeated (each repetition is one
 DEFAULT_DATASET = "harder"
 
 # ---------------------------------------------------------------------------
-# LIMIT OF REQUESTS PER MINUTE (why it exists; the one that waits is TimedRateLimiter in model.py)
+# LIMIT OF REQUESTS PER MINUTE (a brake of our own; the one that waits is TimedRateLimiter in model.py)
 #
-# Problem: OpenRouter limits new accounts to 20 requests per minute and model. Our experiment is sequential and a
-# call takes ~1.5 s, so it made ~40 per minute: after the first minute, OpenRouter answered "429 Rate limit
-# exceeded" and the claims failed with no answer.
+# None = no limit, which is how it is now. If you get many "429 Too Many Requests" replies, set it to 18.
 #
-# Solution: wait between one call and the next so as not to go over this number. 18 and not 20, to leave a margin.
-# None = no limit (try removing it when the account is older or has more credit).
+# Why it exists: with a new account, OpenRouter stopped us at 20 requests per minute and model, and the claims failed with no answer.
+# With 18 (not 20, to leave a margin) the program waits between one call and the next so as not to go over that number.
 #
-# Experiment 6 works several claims at once, and with this limit it saves hardly any time: all its agents share the 18 calls. To see
-# the difference, set it to None. OpenRouter's documentation says that paid models have no fixed limit (the 20 are for the free ones),
-# so it may no longer be needed. The replies_429 score tells you: if it is 0 or almost, you can leave it at None.
+# Why it is off: we no longer needed it. On December 27, 2026, 25 claims at once (64 calls in 8 seconds) got no 429 at all. That was
+# one run with one model, so your account may be different: the replies_429 score tells you.
 #
-# Consequence: each call takes at least ~3.3 s (60 / 18), so running all the models is slower.
+# What it costs to turn it on: each call takes at least ~3.3 s (60 / 18), and experiment 6 saves hardly any time, because all its
+# agents share the 18 calls.
 # ---------------------------------------------------------------------------
-MAX_REQUESTS_PER_MINUTE = 18
+MAX_REQUESTS_PER_MINUTE = None
 
 MODELS = [
     {"model": "openai/gpt-6-luna", "effort": "none"},

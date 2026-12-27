@@ -74,7 +74,7 @@ SCORE_GUIDE = {
         "means": "what the calls to the model cost in one run, in dollars.",
         "range": "$0 and up",
         "better": "lower",
-        "why": "but only between agents that are right about as often: a cheap agent that makes mistakes ends up expensive. It is also a sum.",
+        "why": "but only between agents that are right about as often: a cheap agent that makes mistakes ends up expensive. It is also a sum. Careful: a run launched shortly after a similar one can cost much less, because of prompt caching: the provider still has the instructions and the policy saved, and charges less for them.",
     },
     "seconds_per_claim": {
         "means": "what one claim takes on average, in seconds, without the wait for our limit of requests per minute.",

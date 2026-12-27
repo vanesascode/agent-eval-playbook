@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
 from database import delete_thread, find_payments, find_unpaid_threads, open_database, pay_once, show_database  # noqa: E402
 from graph import approve, build_graph, carry_on, new_thread_id, show_graph, start, thread_config  # noqa: E402
 from shared.claims import claims  # noqa: E402
+from shared.colors import pass_or_fail  # noqa: E402
 
 CLAIM = claims[0]  # any claim will do: the answers are made up
 CRASH = "--crash-here"  # how this script calls itself to be the program that crashes
@@ -30,7 +31,7 @@ results = []
 def check(what, passed):
     """Note one result and print it."""
     results.append(passed)
-    print(f"{'PASS' if passed else 'FAIL'}  {what}", flush=True)
+    print(f"{pass_or_fail(passed)}  {what}", flush=True)
 
 
 def fake_agent(messages):

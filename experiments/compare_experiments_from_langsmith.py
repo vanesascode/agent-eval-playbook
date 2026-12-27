@@ -35,6 +35,7 @@ from export_rationales_from_langsmith import (
     folder_of,
     names_from_command_line,
 )
+from shared import colors
 from shared.claims import DATASET_KEY, claims, expected_output, is_tiny
 from shared.score_guide import MODELS_GUIDE, SCORE_GUIDE, guide_text
 from shared.scoring import perfect_scores, run_scores, score_table
@@ -54,16 +55,31 @@ def answers_line(run_name, claims_run, errors):
     return line
 
 
+# The comparison is printed in three tables, one for each question, because with all the scores in one it does not fit in the terminal.
+QUESTIONS = {
+    "Does it decide well?": ["accuracy", "decision_accuracy", "precision", "recall", "kappa", "found_fact"],
+    "What do its mistakes cost, and how much work does it leave to people?": ["cost_of_mistakes", "unsupervised_mistakes", "needs_approval", "straight_through"],
+    "What does it cost, and how long does it take?": ["llm_cost", "seconds_per_claim", "slowest_claim", "seconds_per_run", "replies_429", "retried_claims"],
+}
+
+
+def painted(table):
+    """The table as text, with the letter of each experiment in its colour and the target (perfect) in grey."""
+    header, *rows = table.to_string(na_rep="-").split("\n")
+    return "\n".join([header] + [colors.style(row, "grey") if row.startswith("perfect") else colors.letter(row[0]) + row[1:] for row in rows])
+
+
 def compare(names):
     """One row of scores per experiment, averaged over its repetitions and computed only over the claims that all of them answered."""
     examples = list(client.list_examples(dataset_name=DATASET))
     examples_by_id = {example.id: example for example in examples}
     expected_by_claim = {example.metadata["claim_id"]: example.outputs for example in examples}
 
-    experiments = {name: find_repetitions(name) for name in names}
-    for name, repetitions in experiments.items():
+    # Each experiment gets a letter: the full names are too long for the tables.
+    experiments = {chr(ord("A") + position): find_repetitions(name) for position, name in enumerate(names)}
+    for letter, repetitions in experiments.items():
         average = f" (average of {len(repetitions)} repetitions)" if len(repetitions) > 1 else ""
-        print(f"{name}: using {', '.join(repetition.name for repetition in repetitions)}{average}")
+        print(f"{colors.letter(letter)} = {', '.join(repetition.name for repetition in repetitions)}{average}")
     runs_by_project = asyncio.run(fetch_runs([str(repetition.id) for repetitions in experiments.values() for repetition in repetitions]))
 
     # A claim that failed in an experiment (for example, because of a token limit) has no answer from the agent.
@@ -84,7 +100,7 @@ def compare(names):
             "\nThere is nothing to compare: no claim was answered by every experiment in every repetition.\n"
             + "\n".join(answered)
             + "\n\nWhat you can do: run again the experiment with missing answers, or write the full name of another run that has them."
-            "\nTo see the names of all the runs: uv run python export_rationales_from_langsmith.py (with the same --dataset, if you used it)"
+            "\nTo see the names of all the runs: uv run python list_runs_from_langsmith.py"
         )
     if some_failed:
         print("\nSome claims failed, and a claim that failed anywhere is left out of the comparison:\n" + "\n".join(answered))
@@ -97,10 +113,10 @@ def compare(names):
             for by_claim in repetitions
         ]).mean()
     # The last row is the target: what an agent with all the right answers would get on these same claims.
-    scores["(perfect agent)"] = perfect_scores([(claim_id, expected_by_claim[claim_id]) for claim_id in sorted(shared_claims)])
+    scores["perfect"] = perfect_scores([(claim_id, expected_by_claim[claim_id]) for claim_id in sorted(shared_claims)])
     table = pd.DataFrame(scores).T.round(3)
     table = table[[name for name in SCORE_GUIDE if name in table.columns]]  # the same order as the guide
-    if table.drop("(perfect agent)").get("found_fact", pd.Series(dtype=float)).isna().all():
+    if table.drop("perfect").get("found_fact", pd.Series(dtype=float)).isna().all():
         table = table.drop(columns="found_fact", errors="ignore")  # none of these experiments has a memory
     return table
 
@@ -282,6 +298,8 @@ if __name__ == "__main__":
     if len(names) < 2:
         raise SystemExit('Pass at least two experiment names, for example: 2-agent_basic 3-agent_calculator, or --models')
     table = compare(names)
-    print(table.to_string(na_rep="-"))
-    print("\n(perfect agent) is what an agent with all the right answers would get on these claims: the target to get close to.")
+    for question, scores in QUESTIONS.items():
+        part = table[[score for score in scores if score in table.columns]].dropna(how="all")  # the perfect agent has no cost and no times
+        print(f"{colors.style(question, 'title')}\n\n{painted(part)}\n")
+    print(f"{colors.style('perfect', 'grey')} is what an agent with all the right answers would get on these claims: the target to get close to.")
     print("\n" + guide_text({name: score for name, score in SCORE_GUIDE.items() if name in table.columns}))

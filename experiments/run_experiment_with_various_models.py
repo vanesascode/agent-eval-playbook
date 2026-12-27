@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from shared.claims import DATASET_KEY
+from shared.colors import style
 from shared.settings import MODELS
 
 SCRIPT = "run_langsmith.py"
@@ -38,11 +39,11 @@ def run_all(folder):
             "REASONING_EFFORT": reasoning,
             "NO_PLOTS": "1",  # do not open a browser tab with the confusion matrix on every run
         }
-        print(f"\n=== {folder.name}: {model} at {reasoning}, dataset {DATASET_KEY} ===", flush=True)
+        print(style(f"\n=== {folder.name}: {model} at {reasoning}, dataset {DATASET_KEY} ===", "title"), flush=True)
         # check=False: if a combination fails (for example, an effort the model does not accept), the others still run.
         result = subprocess.run([sys.executable, script.name, "--dataset", DATASET_KEY], cwd=folder, env=env)
         if result.returncode != 0:
-            print(f"!! {model} at {reasoning} failed (exit code {result.returncode}), going on with the next one", flush=True)
+            print(style(f"!! {model} at {reasoning} failed (exit code {result.returncode}), going on with the next one", "bad"), flush=True)
 
 
 if __name__ == "__main__":

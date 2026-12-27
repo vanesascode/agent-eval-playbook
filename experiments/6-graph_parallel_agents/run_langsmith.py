@@ -14,6 +14,7 @@ from langsmith.utils import get_tracer_project
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
 from graph import build_dispatcher, run_dispatcher, show_summary  # noqa: E402
 from shared.agent import run_agent  # noqa: E402
+from shared.colors import style  # noqa: E402
 from shared.langsmith_run import run_experiment  # noqa: E402
 from shared.model import build_llm  # noqa: E402
 from shared.prompts import PAYOUT_TOOL_LINE, RECORD_LINE, make_system_prompt  # noqa: E402
@@ -47,7 +48,7 @@ def work_batch(claims):
 if __name__ == "__main__":
     if MAX_REQUESTS_PER_MINUTE:
         print(
-            f"WARNING: MAX_REQUESTS_PER_MINUTE is {MAX_REQUESTS_PER_MINUTE}, so the calls of all the agents go out one by one, one every "
+            f"{style('WARNING', 'warning')}: MAX_REQUESTS_PER_MINUTE is {MAX_REQUESTS_PER_MINUTE}, so the calls of all the agents go out one by one, one every "
             f"{60 / MAX_REQUESTS_PER_MINUTE:.1f} s.\nWorking several claims at once will save hardly any time. To see the difference, set it to None in shared/settings.py\n"
         )
     try:

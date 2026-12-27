@@ -23,6 +23,7 @@ from shared.claims import (
     reject_other_arguments,
     show_claims_to_run,
 )
+from shared.colors import style
 from shared.reports import show_report
 from shared.scoring import found_fact, is_right, mistake_cost, needs_approval, run_scores, score_table, unsupervised_mistake
 from shared.settings import (
@@ -166,4 +167,4 @@ def run_experiment(decide=None, *, script, technique, kind, description, prepare
             tables.append(score_table(pairs).assign(run=run))
     show_report(pd.concat(tables, ignore_index=True), name)
     if failed:
-        print(f"\nWARNING: {failed} of the {len(examples) * N_TIMES} answers failed and are NOT in these scores. The errors are printed above")
+        print(f"\n{style('WARNING', 'warning')}: {failed} of the {len(examples) * N_TIMES} answers failed and are NOT in these scores. The errors are printed above")
