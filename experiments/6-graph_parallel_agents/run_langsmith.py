@@ -31,14 +31,16 @@ payout_agent = create_agent(
     system_prompt=make_system_prompt(RECORD_LINE, PAYOUT_TOOL_LINE),
 )
 
+batches = []  # the answers of each batch (one for each repetition), to draw them at the end
+
 
 def work_batch(claims):
-    """Work all the claims with the dispatcher, show how it went and return the answers."""
+    """Work all the claims with the dispatcher, print how it went and return the answers."""
     dispatcher = build_dispatcher(lambda: claims, lambda claim: run_agent(payout_agent, claim))
     answers, summary = run_dispatcher(dispatcher, MAX_CONCURRENCY)
     show_summary(summary, MAX_CONCURRENCY)
     print(f"  In LangSmith, the whole batch is the trace 'Batch with {MAX_CONCURRENCY} at once', in the project '{get_tracer_project()}'\n")
-    show_timeline(answers, f"Claims worked at the same time (MAX_CONCURRENCY = {MAX_CONCURRENCY})")
+    batches.append(answers)
     return answers
 
 
@@ -48,11 +50,17 @@ if __name__ == "__main__":
             f"WARNING: MAX_REQUESTS_PER_MINUTE is {MAX_REQUESTS_PER_MINUTE}, so the calls of all the agents go out one by one, one every "
             f"{60 / MAX_REQUESTS_PER_MINUTE:.1f} s.\nWorking several claims at once will save hardly any time. To see the difference, set it to None in shared/settings.py\n"
         )
-    run_experiment(
-        script=__file__,
-        technique="Agent + payout tool, in parallel",
-        kind="Agent",
-        description=f"The agent with the payout tool, working up to {MAX_CONCURRENCY} claims at once",
-        work_batch=work_batch,
-        metadata={"max_concurrency": MAX_CONCURRENCY},
-    )
+    try:
+        run_experiment(
+            script=__file__,
+            technique="Agent + payout tool, in parallel",
+            kind="Agent",
+            description=f"The agent with the payout tool, working up to {MAX_CONCURRENCY} claims at once",
+            work_batch=work_batch,
+            metadata={"max_concurrency": MAX_CONCURRENCY},
+        )
+    finally:
+        # The charts go last: if one could not be drawn, the scores of a batch that is already paid for are safe in LangSmith.
+        # And in a `finally`, because when every claim has failed is when it helps the most to see them.
+        for answers in batches:
+            show_timeline(answers, f"Claims worked at the same time (MAX_CONCURRENCY = {MAX_CONCURRENCY})")

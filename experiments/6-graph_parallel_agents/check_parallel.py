@@ -11,19 +11,18 @@ import time
 from pathlib import Path
 
 import httpx
-from langgraph.types import RetryPolicy
 from langsmith import tracing_context
 from openai import RateLimitError
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
-from graph import build_dispatcher, run_dispatcher, show_summary  # noqa: E402
+from graph import RETRY, build_dispatcher, run_dispatcher, show_summary  # noqa: E402
 from shared.model import note_reply, note_wait  # noqa: E402
 from shared.reports import most_at_once, show_timeline, timeline_rows  # noqa: E402
 from shared.scoring import run_scores, score_table  # noqa: E402
 
 CLAIMS = [{"claim_id": f"CLM-{number}"} for number in range(1, 11)]
 SECONDS = 0.4  # what the made-up agent takes on each claim
-FAST_RETRY = RetryPolicy(max_attempts=3, initial_interval=0.1)  # the same 3 attempts, with a shorter wait
+FAST_RETRY = RETRY._replace(initial_interval=0.1)  # the real policy of graph.py, with a shorter wait
 
 results = []
 
@@ -50,8 +49,8 @@ def make_agent(failures=None):
     return agent
 
 
-def run(max_concurrency, agent):
-    return run_dispatcher(build_dispatcher(lambda: CLAIMS, agent, FAST_RETRY), max_concurrency)
+def run(max_concurrency, agent, claims=CLAIMS):
+    return run_dispatcher(build_dispatcher(lambda: claims, agent, FAST_RETRY), max_concurrency)
 
 
 def run_checks():
@@ -73,6 +72,7 @@ def run_checks():
     # The handler's made-up answers: all approved but the first one.
     expected = {claim_id: {"decision": "decline" if claim_id == "CLM-1" else "approve", "payout": 0.0 if claim_id == "CLM-1" else 100.0} for claim_id in answers}
     scores = run_scores(score_table([(claim_id, answer, expected[claim_id]) for claim_id, answer in answers.items() if "error" not in answer]))
+    check("seconds_per_run is the time of the whole batch, also counting CLM-7, which failed", abs(scores["seconds_per_run"] - summary["seconds"]) < 0.01)
     check("seconds_per_run is less than the sum of the claims", scores["seconds_per_run"] < scores["seconds_per_claim"] * (len(CLAIMS) - 1))
     check("slowest_claim is CLM-3, which needed two attempts", scores["slowest_claim"] == answers["CLM-3"]["seconds"] and scores["retried_claims"] == 1)
 
@@ -83,6 +83,12 @@ def run_checks():
 
     waiting, _ = run(10, agent_that_waits)
     check("Each claim takes away its own wait for the limiter, not that of the others", all(abs(answer["seconds"] - SECONDS) < 0.2 for answer in waiting.values()))
+
+    print("\n4. When there is nothing to score")
+    all_failed, summary = run(10, make_agent({claim["claim_id"]: 99 for claim in CLAIMS}))
+    check("If every claim fails, the summary comes out all the same", summary["failed"] == len(CLAIMS) and all("error" in answer for answer in all_failed.values()))
+    nothing, summary = run(5, make_agent(), claims=[])
+    check("With no claims to work, it ends without an error", nothing == {} and summary["claims"] == 0)
     return answers
 
 

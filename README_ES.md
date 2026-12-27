@@ -53,6 +53,12 @@ uv run python 1-llm_call/run_langsmith.py
 
 El script sube los claims a LangSmith, pide al modelo una decisión para cada uno y la compara con la del tramitador. Al terminar verás en la terminal los claims que falló y las notas medias. El detalle de cada caso queda guardado en LangSmith.
 
+También se abre una pestaña en el navegador con la **matriz de confusión**, que enseña qué tipo de fallos hubo. Este es un ejemplo con números inventados:
+
+![Ejemplo de matriz de confusión: las decisiones del tramitador en las filas y las del agente en las columnas](docs/images/confusion_matrix.png)
+
+Cada fila es lo que decidió el tramitador, y cada columna, lo que decidió el agente. En la diagonal, de arriba a la izquierda a abajo a la derecha, están los claims en los que coinciden. Los demás son fallos: aquí, por ejemplo, el agente aprobó un claim que el tramitador había rechazado (segunda fila, primera columna).
+
 Los demás se lanzan igual, cambiando la carpeta.
 
 ## Elegir los claims
@@ -140,7 +146,7 @@ uv run python compare_experiments_from_langsmith.py 3-agent_calculator-openai-gp
 Empieza por estas tres:
 
 - **`accuracy`**: en qué proporción de claims acertó la decisión y también el importe. `0.8` es un 80 %.
-- **`cost_of_mistakes`**: cuánto dinero costarían sus errores. No todos pesan igual: rechazar por error cuenta 1.500 $, y pasar un caso a una persona sin necesidad, 50 $.
+- **`cost_of_mistakes`**: cuánto dinero costarían sus errores. No todos pesan igual: rechazar por error cuenta 1.500 \$, y pasar un caso a una persona sin necesidad, 50 \$.
 - **`llm_cost`**: lo que costaron las llamadas al modelo, en dólares.
 
 Las demás ayudan a entender por qué falla:
@@ -157,7 +163,7 @@ Las demás ayudan a entender por qué falla:
 | `found_fact` | ¿Encontró en su memoria el dato que necesitaba? Solo sale en el experimento 4 con `even-harder`. |
 | `seconds_per_claim` | ¿Cuánto tarda un claim, de media? |
 | `slowest_claim` | ¿Cuánto tarda el claim más lento? |
-| `seconds_per_run` | ¿Cuánto tarda el lote entero? Solo en el experimento 6, que trabaja varios a la vez. |
+| `seconds_per_run` | ¿Cuánto tarda el lote entero, contando también los claims que fallan? Solo en el experimento 6, que trabaja varios a la vez. |
 | `replies_429` | ¿Cuántas veces respondió OpenRouter «demasiadas peticiones»? |
 | `retried_claims` | ¿Cuántos claims hubo que volver a empezar desde el principio? Solo en el experimento 6. |
 
@@ -170,12 +176,12 @@ Las demás ayudan a entender por qué falla:
 | `precision` | 0 a 1 | Alta | Si es baja, paga claims que no debería. |
 | `recall` | 0 a 1 | Alta | Si es baja, deja sin pagar a clientes con derecho. Mírala junto a `precision`: aprobarlo todo da un `recall` de 1. |
 | `kappa` | -1 a 1 | Alta | 1 es perfecto, 0 es como el azar y por debajo de 0 es peor que el azar. |
-| `cost_of_mistakes` | 0 $ en adelante | Baja | Es dinero perdido. |
-| `unsupervised_mistakes` | 0 $ hasta `cost_of_mistakes` | Baja | Se paga antes de que alguien pueda pararlo. |
+| `cost_of_mistakes` | 0 \$ en adelante | Baja | Es dinero perdido. |
+| `unsupervised_mistakes` | 0 \$ hasta `cost_of_mistakes` | Baja | Se paga antes de que alguien pueda pararlo. |
 | `needs_approval` | 0 a 1 | Cerca del agente perfecto | Más alta es más trabajo para las personas; más baja puede ser que no aprobó claims que debía. |
 | `straight_through` | 0 a 1 | Cerca del agente perfecto | Más baja, pasa trabajo que podía hacer. Más alta, decide claims que debía pasar a una persona. |
 | `found_fact` | 0 a 1 | Alta | Sin el dato, el agente solo puede adivinar. |
-| `llm_cost` | 0 $ en adelante | Baja | Solo entre agentes que aciertan parecido: uno barato que se equivoca sale caro. |
+| `llm_cost` | 0 \$ en adelante | Baja | Solo entre agentes que aciertan parecido: uno barato que se equivoca sale caro. |
 | `seconds_per_claim` | 0 en adelante | Baja | El cliente espera menos. Trabajar varios claims a la vez no la baja. |
 | `slowest_claim` | 0 en adelante | Baja | Un lote nunca puede tardar menos que esto. |
 | `seconds_per_run` | `slowest_claim` en adelante | Baja | Es lo que baja al trabajar varios claims a la vez. |
@@ -195,26 +201,26 @@ Los tiempos no incluyen la espera por nuestro propio límite de peticiones por m
 
 No hace falta que te lo aprendas: al comparar, sale en la fila `(perfect agent)`, y debajo de la tabla se explica cada nota.
 
-### Los pagos de más de 1.000 $ necesitan una firma
+### Los pagos de más de 1.000 \$ necesitan una firma
 
-En una aseguradora real, un agente no debería pagar mucho dinero sin que nadie lo mire. Por eso todos los experimentos siguen la misma regla: si el agente aprueba más de 1.000 $, una persona tiene que firmarlo antes de pagar. No es lo mismo que `refer`:
+En una aseguradora real, un agente no debería pagar mucho dinero sin que nadie lo mire. Por eso todos los experimentos siguen la misma regla: si el agente aprueba más de 1.000 \$, una persona tiene que firmarlo antes de pagar. No es lo mismo que `refer`:
 
 | Qué pasa | Qué se hace | Quién lo elige |
 | --- | --- | --- |
-| El agente lo tiene claro y son 1.000 $ o menos | Se paga | El agente |
-| El agente lo tiene claro, pero son más de 1.000 $ | Una persona revisa y firma | El código, siempre |
+| El agente lo tiene claro y son 1.000 \$ o menos | Se paga | El agente |
+| El agente lo tiene claro, pero son más de 1.000 \$ | Una persona revisa y firma | El código, siempre |
 | El agente no sabe qué hacer (`refer`) | Una persona lo decide | El agente |
 | El seguro no lo cubre (`decline`) | Se rechaza | El agente |
 
 La regla la aplica el código y no el modelo, que podría olvidarla. Solo el experimento 5 se para de verdad y espera a alguien. En los demás no hay nadie firmando: solo marcan qué claims lo necesitarían. La respuesta del agente sigue siendo `approve` con su importe, así que las demás notas no cambian.
 
-De ahí salen dos notas que conviene leer juntas. **`unsupervised_mistakes`** es la parte de `cost_of_mistakes` que nadie vería a tiempo: los pagos equivocados de 1.000 $ o menos. **`needs_approval`** es el trabajo que cuesta esa seguridad. Por ejemplo, con estos errores:
+De ahí salen dos notas que conviene leer juntas. **`unsupervised_mistakes`** es la parte de `cost_of_mistakes` que nadie vería a tiempo: los pagos equivocados de 1.000 \$ o menos. **`needs_approval`** es el trabajo que cuesta esa seguridad. Por ejemplo, con estos errores:
 
 | Error del agente | `cost_of_mistakes` | `unsupervised_mistakes` |
 | --- | --- | --- |
-| Paga 1.836 $ en vez de 1.336 $ | 500 $ | 0 $, lo ve quien firma |
-| Paga 400 $ y había que rechazar | 400 $ | 400 $, no lo ve nadie |
-| Usa `refer` en un caso que estaba claro | 50 $ | 0 $, no se paga nada |
+| Paga 1.836 \$ en vez de 1.336 \$ | 500 \$ | 0 \$, lo ve quien firma |
+| Paga 400 \$ y había que rechazar | 400 \$ | 400 \$, no lo ve nadie |
+| Usa `refer` en un caso que estaba claro | 50 \$ | 0 \$, no se paga nada |
 
 Suponemos que quien firma se da cuenta del error, y en la vida real no siempre pasa. El límite es `APPROVAL_LIMIT`, en `shared/payout_calculator.py`.
 
@@ -264,7 +270,7 @@ Cuando termine, saca la tabla que los compara. Solo incluye los lanzamientos hec
 uv run python compare_experiments_from_langsmith.py --models
 ```
 
-Esta tabla añade dos columnas: `format_errors` (respuestas con un formato inservible que hubo que volver a pedir) y `failed` (claims que se quedaron sin respuesta). También se guarda en un CSV, `models_table_<dataset>.csv`.
+Esta tabla añade tres columnas: `at_once` (cuántos claims se trabajaban a la vez: 1, salvo en el experimento 6), `format_errors` (respuestas con un formato inservible que hubo que volver a pedir) y `failed` (claims que se quedaron sin respuesta). También se guarda en un CSV, `models_table_<dataset>.csv`.
 
 <details>
 <summary>Lanzar una sola vez con un modelo que no es el primero</summary>
@@ -307,3 +313,15 @@ Copia la carpeta del experimento más parecido y cambia **una sola cosa**. Si ca
 Haz el cambio dentro de tu carpeta, no en `shared/`: lo que cambies ahí afecta a todos los experimentos. Si cambias algo que influye en las respuestas, como las instrucciones o una herramienta, vuelve a lanzarlos antes de compararlos.
 
 Un buen orden de trabajo es empezar por lo más simple, añadir piezas con el modelo siempre fijo y dejar para el final la prueba con varios modelos.
+
+## De dónde sale este repo
+
+He hecho este repo mientras cursaba [The complete roadmap to FDE and AI Architect with Agent Harness Engineering, LangGraph, ADLC, MCP, AWS AgentCore, Evals](https://www.udemy.com/course/ai-fde-forward-deployed-engineer-agentic-ai-architect/), de Ed Donner. La idea original y los ejercicios de los que parte son suyos.
+
+**Los datos también son suyos.** Los claims, las pólizas, las decisiones del tramitador, los planes, el texto de la póliza y los datos de la memoria vienen del curso. Solo he hecho cambios pequeños, como quitar el nombre de la aseguradora. Son inventados: no hay clientes reales.
+
+**Lo que he hecho por mi cuenta:**
+
+- **De notebooks a ficheros de Python.** El curso usa mucho los notebooks de Jupyter, que van muy bien para aprender paso a paso. Yo prefiero pasar los ejercicios a ficheros `.py`, para acostumbrarme a lo que vería en producción: código repartido en módulos, que se lanza desde la terminal y se revisa bien en Git.
+- **Mi propia selección de experimentos.** No he copiado el curso entero. He elegido los experimentos que me interesaban, los he modificado a mi gusto y he añadido variantes.
+- **Un playbook para reutilizar.** Los experimentos comparten el código que carga los claims, llama al modelo, puntúa y compara. Así se puede cambiar el modelo, los claims o el número de repeticiones sin tocar los experimentos, lanzar uno con varios modelos en un solo comando y ver los resultados juntos en una tabla.

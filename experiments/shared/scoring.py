@@ -131,7 +131,6 @@ def score_table(pairs):
     """
     rows = []
     for claim_id, answer, expected in pairs:
-        attempts = answer.get("attempts")
         rows.append({
             "claim_id": claim_id,
             "handler": expected["decision"],
@@ -147,10 +146,9 @@ def score_table(pairs):
             "rationale": answer["rationale"],
             "seconds": answer.get("seconds"),
             "replies_429": answer.get("replies_429"),
-            # Only experiment 6 saves its attempts: when each one started and finished. The others work one claim at a time.
-            "tries": len(attempts) if attempts else None,
-            "started": pd.Timestamp(attempts[0]["started"]) if attempts else None,
-            "finished": pd.Timestamp(attempts[-1]["finished"]) if attempts else None,
+            # Only experiment 6 has these two. The others work one claim at a time.
+            "tries": len(answer["attempts"]) if "attempts" in answer else None,
+            "seconds_per_run": answer.get("seconds_per_run"),  # the same in all the claims of a batch
         })
     return pd.DataFrame(rows).sort_values("claim_id")
 
@@ -184,9 +182,10 @@ def run_scores(table):
     if known("seconds"):
         scores["seconds_per_claim"] = table["seconds"].mean()  # what ONE claim takes, on average. Working several at once does not change it
         scores["slowest_claim"] = table["seconds"].max()
-    if known("started"):
-        # What the WHOLE batch takes, from the start of the first claim to the end of the last. This is what goes down with several at once.
-        scores["seconds_per_run"] = (table["finished"].max() - table["started"].min()).total_seconds()
+    if known("seconds_per_run"):
+        # What the WHOLE batch took, from the start of the first claim to the end of the last, also counting the ones that failed.
+        # This is what goes down with several at once.
+        scores["seconds_per_run"] = table["seconds_per_run"].max()
     if known("replies_429"):
         scores["replies_429"] = table["replies_429"].sum()
     if known("tries"):

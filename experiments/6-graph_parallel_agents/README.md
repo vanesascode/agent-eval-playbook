@@ -34,7 +34,7 @@ Scaling with agents is cheap to program, but expensive or fragile if you don't r
 
 Every command is run from the `experiments` folder.
 
-**1. Remove the limit of requests per minute.** In `shared/settings.py`, set `MAX_REQUESTS_PER_MINUTE = None`. With the limit on, the calls of all the agents go out one by one, and working several claims at once saves hardly any time.
+**1. Remove the limit of requests per minute.** In `shared/settings.py`, set `MAX_REQUESTS_PER_MINUTE = None`. With the limit on, the calls of all the agents go out one by one, and working several claims at once saves hardly any time. [What this limit is](#the-limit-of-requests-per-minute).
 
 **2. Start small**, with `TINY = True` (5 claims):
 
@@ -44,7 +44,13 @@ uv run python 6-graph_parallel_agents/run_langsmith.py
 
 **3. If it goes well**, set `TINY = False` to work all 25. Run it with `MAX_CONCURRENCY = 5`, at the top of `6-graph_parallel_agents/run_langsmith.py`, and then with 25.
 
-A tab opens in the browser with a bar for each claim: when it starts, when it ends and how long it takes. In LangSmith the whole batch is a single trace, called `Batch with 5 at once`, and its waterfall view shows the same with every call inside.
+When it finishes, two tabs open in the browser by themselves. One is the [confusion matrix](../../README.md#your-first-evaluation), as in the other experiments. The other is the timeline of the batch, with a bar for each claim: when it starts, when it ends and how long it takes. This is an example with made-up times:
+
+![Example of the timeline: 25 claims, 5 at once, in 40 seconds](../../docs/images/timeline.png)
+
+Look down any moment in time: it never crosses more than 5 bars, because `MAX_CONCURRENCY` is 5. As soon as one ends, the next one starts. With `N_TIMES` above 1, a timeline opens for each repetition.
+
+In LangSmith the whole batch is a single trace, called `Batch with 5 at once`, and its waterfall view shows the same with every call inside.
 
 ## Compare it
 
@@ -88,9 +94,20 @@ There are two layers of retries, one inside the other. An agent makes several ca
 2. If it still fails after 5 retries, the claim ends with an error. `RetryPolicy` waits about half a second and starts it again from the first call.
 3. If the third attempt fails too, the claim is noted as failed and the others go on. Without that step, `give_up`, a single claim would make you lose the whole batch.
 
-**The limit of requests per minute is something else.** The retries act after a 429; the limit waits before each call so that it doesn't happen.
-
 **Repeating a claim has two consequences.** The calls of the failed attempt are paid for, and `llm_cost` doesn't include them. And the claim could be decided twice: here `record_decision` only accepts the first decision. In a real system, make sure that repeating a step can never pay twice.
+
+## The limit of requests per minute
+
+Every time an agent asks the model something, it sends a **request** over the internet to OpenRouter, the service that gives us access to the models. A single claim needs several. So that nobody overloads it, a service like that can accept only so many requests per minute from each customer. To the ones over the limit it replies with an error, **429 Too Many Requests**, which means "you are going too fast, try again later".
+
+There are two ways to deal with it, and this repo uses both:
+
+- **Before: go slower, so that the error doesn't come.** This is `MAX_REQUESTS_PER_MINUTE`, in `shared/settings.py`. It's a brake of our own, not OpenRouter's. With 18, the program lets out one request every 3.3 seconds or so, and the others wait their turn.
+- **After: if the error comes all the same, wait and try again.** Those are the retries of the previous section.
+
+**Why remove it here.** All the agents share the brake. It's like opening five checkouts in a supermarket with a single door that lets in one customer every 3.3 seconds: four of them are nearly always empty. With `None` there is no brake, and only the retries protect you.
+
+**How to know if you need it.** Look at `replies_429`: it counts how many times OpenRouter said "too fast". If it's 0 or almost, you can do without the brake. If it's high, lower `MAX_CONCURRENCY` or put the brake back.
 
 ## Test it for free
 
@@ -100,7 +117,11 @@ This test uses a made-up agent in place of the model, and sends nothing to LangS
 uv run python 6-graph_parallel_agents/check_parallel.py --plot
 ```
 
-It checks that there are never more claims at once than the maximum, that a claim with a 429 is tried again and that one failure doesn't lose the batch. Every line has to say `PASS`. With `--plot` it also opens the chart, with one claim tried again and another that fails.
+It checks that there are never more claims at once than the maximum, that a claim with a 429 is tried again and that one failure doesn't lose the batch. Every line has to say `PASS`. With `--plot` it also opens the timeline, which looks like this:
+
+![Example of the timeline with retries: CLM-3 is answered on its second attempt and CLM-7 fails three times](../../docs/images/timeline_retries.png)
+
+`CLM-3` fails once (yellow) and is answered on its second attempt (green). `CLM-7` fails all three (the last one, in red) and is noted as failed. The gap between two bars of the same claim is the wait before trying again.
 
 ## What it doesn't do: wait for a person
 

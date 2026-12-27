@@ -32,6 +32,8 @@ uv run python compare_experiments_from_langsmith.py 3-agent_calculator 5-graph_a
 
 La nota se pone en `decide`, así que un claim puntúa aunque se quede esperando la firma. `harder` es el dataset con más pagos altos: 12 de 25, frente a 5 en `even-harder`.
 
+Al terminar el experimento se abre en el navegador la [matriz de confusión](../../README_ES.md#tu-primera-evaluación).
+
 **Compáralo con el 3, y espera notas parecidas.** El agente sabe lo mismo: guardar los pasos no le da información nueva. Si salen parecidas, es buena señal: has añadido pausas y recuperación sin empeorar las decisiones. `seconds_per_claim` incluye el tiempo de guardar en la base de datos.
 
 ## Ver los claims que esperan y aprobarlos
@@ -60,7 +62,7 @@ Las notas no dicen si el agente se para cuando debe o si sobrevive a un corte. E
 uv run python 5-graph_agent_human_approval/check_durability.py
 ```
 
-Comprueba que se para solo por encima de 1.000 $, que sigue donde estaba después de cortar el programa a la fuerza, que un pago cortado se puede terminar y que nunca paga dos veces. Todas las líneas tienen que poner `PASS`. Usa tu base de datos y al terminar borra lo que ha guardado.
+Comprueba que se para solo por encima de 1.000 \$, que sigue donde estaba después de cortar el programa a la fuerza, que un pago cortado se puede terminar y que nunca paga dos veces. Todas las líneas tienen que poner `PASS`. Usa tu base de datos y al terminar borra lo que ha guardado.
 
 ## Si lo llevas a producción: una tabla propia para las ejecuciones
 

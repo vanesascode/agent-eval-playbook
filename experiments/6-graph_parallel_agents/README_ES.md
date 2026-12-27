@@ -34,7 +34,7 @@ Escalar con agentes es barato de programar, pero caro o frágil si no respetas l
 
 Todos los comandos se lanzan desde la carpeta `experiments`.
 
-**1. Quita el límite de peticiones por minuto.** En `shared/settings.py`, pon `MAX_REQUESTS_PER_MINUTE = None`. Con el límite puesto, las llamadas de todos los agentes salen de una en una, y trabajar varios claims a la vez casi no ahorra tiempo.
+**1. Quita el límite de peticiones por minuto.** En `shared/settings.py`, pon `MAX_REQUESTS_PER_MINUTE = None`. Con el límite puesto, las llamadas de todos los agentes salen de una en una, y trabajar varios claims a la vez casi no ahorra tiempo. [Qué es este límite](#el-límite-de-peticiones-por-minuto).
 
 **2. Empieza con pocos**, con `TINY = True` (5 claims):
 
@@ -44,7 +44,13 @@ uv run python 6-graph_parallel_agents/run_langsmith.py
 
 **3. Si va bien**, pon `TINY = False` para trabajar los 25. Lánzalo con `MAX_CONCURRENCY = 5`, al principio de `6-graph_parallel_agents/run_langsmith.py`, y después con 25.
 
-Se abre una pestaña en el navegador con una barra por claim: cuándo empieza, cuándo acaba y cuánto tarda. En LangSmith, el lote entero es una sola traza, llamada `Batch with 5 at once`, y su vista en cascada (*waterfall*) enseña lo mismo con cada llamada por dentro.
+Al terminar se abren solas dos pestañas en el navegador. Una es la [matriz de confusión](../../README_ES.md#tu-primera-evaluación), como en los demás experimentos. La otra es el gráfico de tiempos del lote, con una barra por claim: cuándo empieza, cuándo acaba y cuánto tarda. Este es un ejemplo con tiempos inventados:
+
+![Ejemplo del gráfico de tiempos: 25 claims, 5 a la vez, en 40 segundos](../../docs/images/timeline.png)
+
+Elige un momento cualquiera y míralo de arriba abajo: nunca cruza más de 5 barras, porque `MAX_CONCURRENCY` es 5. En cuanto acaba una, empieza la siguiente. Con `N_TIMES` mayor que 1, se abre un gráfico por repetición.
+
+En LangSmith, el lote entero es una sola traza, llamada `Batch with 5 at once`, y su vista en cascada (*waterfall*) enseña lo mismo con cada llamada por dentro.
 
 ## Compararlo
 
@@ -88,9 +94,20 @@ Hay dos capas de reintentos, una dentro de la otra. Un agente hace varias llamad
 2. Si sigue fallando tras 5 reintentos, el claim termina con un error. `RetryPolicy` espera alrededor de medio segundo y lo empieza otra vez desde la primera llamada.
 3. Si también falla el tercer intento, el claim se apunta como fallido y los demás siguen. Sin ese paso, `give_up`, un solo claim haría perder el lote entero.
 
-**El límite de peticiones por minuto es otra cosa.** Los reintentos actúan después de un 429; el límite espera antes de cada llamada para que no llegue a ocurrir.
-
 **Repetir un claim tiene dos consecuencias.** Las llamadas del intento fallido se pagan, y `llm_cost` no las incluye. Y el claim se podría decidir dos veces: aquí `record_decision` solo acepta la primera decisión. En un sistema real, asegúrate de que repetir un paso nunca pueda pagar dos veces.
+
+## El límite de peticiones por minuto
+
+Cada vez que un agente le pregunta algo al modelo, envía una **petición** por internet a OpenRouter, el servicio que nos da acceso a los modelos. Un solo claim necesita varias. Para que nadie lo sature, un servicio así puede aceptar solo cierto número de peticiones por minuto de cada cliente. A las que se pasan les responde con un error, **429 Too Many Requests**, que significa «vas demasiado rápido, prueba más tarde».
+
+Hay dos formas de tratarlo, y este repo usa las dos:
+
+- **Antes: ir más despacio, para que el error no llegue.** Es `MAX_REQUESTS_PER_MINUTE`, en `shared/settings.py`. Es un freno nuestro, no de OpenRouter. Con 18, el programa deja salir una petición cada 3,3 segundos, más o menos, y las demás esperan su turno.
+- **Después: si el error llega de todas formas, esperar y volver a probar.** Son los reintentos del apartado anterior.
+
+**Por qué quitarlo aquí.** Todos los agentes comparten el freno. Es como abrir cinco cajas en un supermercado con una sola puerta, que deja entrar a un cliente cada 3,3 segundos: casi siempre hay cuatro cajas vacías. Con `None` no hay freno, y solo te protegen los reintentos.
+
+**Cómo saber si te hace falta.** Mira `replies_429`: cuenta cuántas veces OpenRouter ha dicho «demasiado rápido». Si es 0 o casi, puedes ir sin freno. Si es alto, baja `MAX_CONCURRENCY` o vuelve a poner el freno.
 
 ## Probarlo gratis
 
@@ -100,7 +117,11 @@ Esta prueba usa un agente inventado en lugar del modelo, y no envía nada a Lang
 uv run python 6-graph_parallel_agents/check_parallel.py --plot
 ```
 
-Comprueba que nunca hay más claims a la vez que el máximo, que un claim con un 429 se vuelve a intentar y que un fallo no hace perder el lote. Todas las líneas tienen que poner `PASS`. Con `--plot` abre también el gráfico, con un claim que se reintenta y otro que falla.
+Comprueba que nunca hay más claims a la vez que el máximo, que un claim con un 429 se vuelve a intentar y que un fallo no hace perder el lote. Todas las líneas tienen que poner `PASS`. Con `--plot` abre también el gráfico de tiempos, que queda así:
+
+![Ejemplo del gráfico con reintentos: CLM-3 sale bien en su segundo intento y CLM-7 falla tres veces](../../docs/images/timeline_retries.png)
+
+`CLM-3` falla una vez (amarillo) y sale bien en su segundo intento (verde). `CLM-7` falla los tres (el último, en rojo) y se apunta como fallido. El hueco entre dos barras del mismo claim es la espera antes de volver a probar.
 
 ## Lo que no hace: esperar a una persona
 

@@ -17,8 +17,7 @@ from typing import Annotated, TypedDict
 
 from langgraph.errors import NodeError
 from langgraph.graph import END, START, StateGraph
-from langgraph.runtime import Runtime
-from langgraph.types import RetryPolicy, Send
+from langgraph.types import Command, RetryPolicy, Send
 
 from shared.model import measure_calls
 from shared.scoring import needs_approval
@@ -72,8 +71,8 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
         return {"claims": get_claims()}
 
     def fan_out(state: Dispatch):
-        """Hand out the claims: each Send runs work_claim once, with that claim as its input."""
-        return [Send("work_claim", claim) for claim in state["claims"]]
+        """Hand out the claims: each Send runs work_claim once, with that claim as its input. With no claims, it goes straight to the summary."""
+        return [Send("work_claim", claim) for claim in state["claims"]] or "summary"
 
     def work_claim(claim: dict):
         """Run the agent on one claim. If it raises an error, RETRY decides whether this function is run again."""
@@ -87,7 +86,7 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
             print(f"{claim['claim_id']}: attempt {len(attempts[claim['claim_id']])} failed. {attempt['error'][:150]}")
             raise  # it is noted, but the error has to reach LangGraph: it is what makes it try again
         finally:
-            attempt.update(finished=now(), replies_429=meter.replies_429, seconds=round(meter.seconds, 2))
+            attempt.update(finished=now(), replies_429=meter.replies_429, seconds=round(meter.seconds, 2), waited=round(meter.waited, 2))
         tries = attempts[claim["claim_id"]]
         return {"results": [{
             **answer,
@@ -102,11 +101,13 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
         """The claim has used up its attempts. Without this step, the error would stop the graph and ALL the answers would be lost."""
         tries = attempts[claim["claim_id"]]
         print(f"{claim['claim_id']}: FAILED after {len(tries)} attempts. The others go on")
-        return {"results": [{
+        failed = {
             "claim_id": claim["claim_id"],
             "attempts": tries,
             "error": f"{claim['claim_id']} failed after {len(tries)} attempts. The last error: {tries[-1]['error']}",
-        }]}
+        }
+        # goto: the edge from work_claim to summary is only followed by the claims that go well. If they all failed, nobody would get there.
+        return Command(goto="summary", update={"results": [failed]})
 
     def summary(state: Dispatch):
         """What the person in charge of the queue needs to know. It cannot say what is right: in real life there is no answer key."""
@@ -121,8 +122,10 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
             "failed": len(results) - len(answered),
             "retried": sum(len(result["attempts"]) > 1 for result in results),
             "replies_429": sum(attempt["replies_429"] for attempt in tries),
+            "failed_attempts": sum(bool(attempt["error"]) for attempt in tries),
             "llm_cost": sum(result["cost"] for result in answered),  # the calls of a failed attempt are not here: their cost is lost with the error
             "seconds": (max(times) - min(times)).total_seconds() if times else 0.0,
+            "waited_for_limit": sum(attempt["waited"] for attempt in tries),  # by all the agents, because of MAX_REQUESTS_PER_MINUTE
             "seconds_one_by_one": sum(attempt["seconds"] for attempt in tries),
         }}
 
@@ -132,17 +135,21 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
     builder.add_node("summary", summary)
 
     builder.add_edge(START, "list_claims")
-    builder.add_conditional_edges("list_claims", fan_out, ["work_claim"])
+    builder.add_conditional_edges("list_claims", fan_out, ["work_claim", "summary"])
     builder.add_edge("work_claim", "summary")  # it waits for every work_claim, and runs only once
     builder.add_edge("summary", END)
     return builder.compile()
 
 
 def run_dispatcher(dispatcher, max_concurrency):
-    """Work the batch, with at most `max_concurrency` claims at once. Returns the answers ({claim_id: answer}) and the summary."""
+    """Work the batch, with at most `max_concurrency` claims at once. Returns the answers ({claim_id: answer}) and the summary.
+
+    Each answer carries what the whole batch took (seconds_per_run). It cannot be worked out later from the answers: the claims that failed would be missing.
+    """
     # LangGraph passes this config on to the agents: that is why the whole batch is a single trace in LangSmith, with the name of run_name.
     state = dispatcher.invoke({}, {"max_concurrency": max_concurrency, "run_name": f"Batch with {max_concurrency} at once"})
-    return {result["claim_id"]: result for result in state["results"]}, state["summary"]
+    summary = state["summary"]
+    return {result["claim_id"]: {**result, "seconds_per_run": round(summary["seconds"], 2)} for result in state["results"]}, summary
 
 
 def show_summary(summary, max_concurrency):
@@ -150,8 +157,12 @@ def show_summary(summary, max_concurrency):
     decisions = ", ".join(f"{count} {name}" for name, count in summary["decisions"].items())
     print(f"\nThe batch: {summary['claims']} claims, with up to {max_concurrency} at once")
     print(f"  Decisions: {decisions}. Waiting for a person's approval: {summary['waiting_for_approval']}")
-    print(f"  Time: {summary['seconds']:.0f} s. The same work one claim after another would be about {summary['seconds_one_by_one']:.0f} s")
-    print(f"  Cost of the model: ${summary['llm_cost']:.4f}")
+    if summary["waited_for_limit"] >= 0.1:
+        print(f"  Time: {summary['seconds']:.0f} s, with waits for our own limit of requests per minute. To see what working at once saves, set MAX_REQUESTS_PER_MINUTE to None")
+    else:
+        print(f"  Time: {summary['seconds']:.0f} s. The same work one claim after another would be about {summary['seconds_one_by_one']:.0f} s")
+    missing = f", without the calls of {summary['failed_attempts']} failed attempts, which are paid for too" if summary["failed_attempts"] else ""
+    print(f"  Cost of the model: ${summary['llm_cost']:.4f}{missing}")
     print(f"  Problems: {summary['replies_429']} replies of '429 Too Many Requests', {summary['retried']} claims started again, {summary['failed']} claims failed")
     if summary["failed"]:
         print("  Some claims have no answer. If the reason (printed above) is a 429, there are too many agents at once: lower MAX_CONCURRENCY")

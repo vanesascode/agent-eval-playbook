@@ -12,9 +12,10 @@
 # or the full name, as in export_rationales_from_langsmith.py.
 #
 # Usage with --models:     uv run python compare_experiments_from_langsmith.py --models
-# One row for each combination of experiment, model and reasoning. It prints two tables in the terminal (accuracy, cost_of_mistakes
+# One row for each combination of experiment, model, reasoning and claims at once. It prints two tables in the terminal (accuracy, cost_of_mistakes
 # and seconds_per_claim with one column for each repetition and one for the average; then decision_acc and recall the same way, and the other scores) and
 # saves models_table_<dataset>.csv, in this folder, with all the columns as numbers.
+# at_once is how many claims were worked at the same time: 1, except in experiment 6 (MAX_CONCURRENCY). 5 at once and 25 at once are different rows.
 # technique is LLM (a single call to the model) or Agent (a model with tools in a loop); experiment is the folder of the experiment.
 # It reads the metadata that each experiment saves when it is launched (model, reasoning, technique, tiny, batch), takes the latest
 # launch of each combination and averages its N_TIMES repetitions. There is no need to give any names.
@@ -137,7 +138,7 @@ def launch_numbers(projects, runs_by_project, examples_by_id, expected_by_claim)
 
 
 def models_tables():
-    """The comparison of models. Returns (table 1, table 2, table for the CSV): one row per experiment + model + reasoning, from its latest launch.
+    """The comparison of models. Returns (table 1, table 2, table for the CSV): one row per experiment + model + reasoning + claims at once, from its latest launch.
 
     Table 1: accuracy, cost_of_mistakes and seconds_per_claim, one column for each repetition (N_TIMES) and one for the average.
     Table 2: decision accuracy and recall, the same way, then the metrics that are only an average.
@@ -158,7 +159,7 @@ def models_tables():
             continue  # a 5-claim test is not compared with a 25-claim launch: only those with the current TINY
         # kind: LLM (one call to the model) or Agent (a model with tools in a loop). Earlier experiments did not save it: it is worked out from the technique.
         kind = meta.get("kind") or ("Agent" if meta["technique"].startswith("Agent") else "LLM")
-        key = (kind, folder_of(project.name, meta["model"], meta["reasoning"]), meta["model"], meta["reasoning"])
+        key = (kind, folder_of(project.name, meta["model"], meta["reasoning"]), meta["model"], meta["reasoning"], int(meta.get("max_concurrency", 1)))
         launches.setdefault(key, {}).setdefault(meta["batch"], []).append(project)
     if not launches:
         raise SystemExit(f"No experiments launched with TINY = {TINY} yet: run one of the run_langsmith.py scripts first, or change TINY in shared/settings.py")
@@ -170,8 +171,8 @@ def models_tables():
     # The rows are in the order of MODELS (none, low, medium, high), not in alphabetical order. A model that is no longer in the list goes last.
     order = {(entry["model"], entry["effort"]): position for position, entry in enumerate(MODELS)}
     def row_order(key):
-        kind, experiment, model, reasoning = key
-        return (experiment, kind, order.get((model, reasoning), len(MODELS)), model, reasoning)
+        kind, experiment, model, reasoning, at_once = key
+        return (experiment, kind, order.get((model, reasoning), len(MODELS)), model, reasoning, at_once)
 
     results = {
         key: launch_numbers(latest[key], runs_by_project, examples_by_id, expected_by_claim)
@@ -187,12 +188,12 @@ def models_tables():
         rows[f"{name}_avg"] = avg_fmt(sum(known) / len(known)) if known else "-"
 
     first, second, csv = [], [], []
-    for (kind, experiment, model, reasoning), (repetitions, failed) in results.items():
+    for (kind, experiment, model, reasoning, at_once), (repetitions, failed) in results.items():
         if not repetitions:
             # No repetition has answers to score (for example, the model does not accept that effort): there is no row to show.
             print(f"(left out: {model} / {reasoning} has no answers to score, {failed} claims failed)")
             continue
-        ident = {"LLM": model, "reasoning": reasoning}
+        ident = {"LLM": model, "reasoning": reasoning, "at_once": at_once}
         column = lambda name: [repetition[name] for repetition in repetitions]  # noqa: E731
         claims = column("claims")
         right_counts = [f"{r}/{c}" for r, c in zip(column("right"), claims)]
@@ -264,7 +265,8 @@ if __name__ == "__main__":
         print(f"Only launches with TINY = {TINY}, the value in shared/settings.py.")
         print("Latest launch of each combination, one column for each repetition and one for the average (avg). llm_cost is what the whole queue costs once.\n")
         print(first.to_string())
-        print("\ndecision_acc: decisions right (out of the claims). recall: the handler's approvals the model also approved (out of the handler's approvals).")
+        print("\nat_once: how many claims were worked at the same time.")
+        print("decision_acc: decisions right (out of the claims). recall: the handler's approvals the model also approved (out of the handler's approvals).")
         print("mistakes is cost_of_mistakes, and decision_acc is decision_accuracy. A - means that the score does not apply.\n")
         print(second.to_string())
         perfect = perfect_scores([(claim["claim_id"], expected_output(claim)) for claim in claims if is_tiny(claim) or not TINY])

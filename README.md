@@ -53,6 +53,12 @@ uv run python 1-llm_call/run_langsmith.py
 
 The script uploads the claims to LangSmith, asks the model for a decision on each one and compares it with the handler's. When it finishes, the terminal shows the claims it got wrong and the average scores. The details of each case are saved in LangSmith.
 
+A tab also opens in the browser with the **confusion matrix**, which shows what kind of mistakes were made. This is an example with made-up numbers:
+
+![Example of a confusion matrix: the handler's decisions in the rows and the agent's in the columns](docs/images/confusion_matrix.png)
+
+Each row is what the handler decided, and each column what the agent decided. The diagonal, from top left to bottom right, holds the claims where they agree. The others are mistakes: here, for example, the agent approved one claim that the handler had declined (second row, first column).
+
 The other experiments are run the same way, changing the folder.
 
 ## Choose the claims
@@ -140,7 +146,7 @@ uv run python compare_experiments_from_langsmith.py 3-agent_calculator-openai-gp
 Start with these three:
 
 - **`accuracy`**: the proportion of claims where it got both the decision and the amount right. `0.8` is 80%.
-- **`cost_of_mistakes`**: how much money its mistakes would cost. They don't all weigh the same: a wrongful decline counts as $1,500, and passing a case to a person needlessly, $50.
+- **`cost_of_mistakes`**: how much money its mistakes would cost. They don't all weigh the same: a wrongful decline counts as \$1,500, and passing a case to a person needlessly, \$50.
 - **`llm_cost`**: what the calls to the model cost, in dollars.
 
 The others help you understand why it fails:
@@ -157,7 +163,7 @@ The others help you understand why it fails:
 | `found_fact` | Did it find the fact it needed in its memory? Only appears in experiment 4 with `even-harder`. |
 | `seconds_per_claim` | How long does one claim take, on average? |
 | `slowest_claim` | How long does the slowest claim take? |
-| `seconds_per_run` | How long does the whole batch take? Only in experiment 6, which works several at once. |
+| `seconds_per_run` | How long does the whole batch take, also counting the claims that fail? Only in experiment 6, which works several at once. |
 | `replies_429` | How many times did OpenRouter answer "too many requests"? |
 | `retried_claims` | How many claims had to be started again from the beginning? Only in experiment 6. |
 
@@ -170,12 +176,12 @@ The others help you understand why it fails:
 | `precision` | 0 to 1 | High | If it is low, it pays claims it shouldn't. |
 | `recall` | 0 to 1 | High | If it is low, customers who should be paid are not. Read it with `precision`: approving everything gives a `recall` of 1. |
 | `kappa` | -1 to 1 | High | 1 is perfect, 0 is the same as chance and below 0 is worse than chance. |
-| `cost_of_mistakes` | $0 and up | Low | It is money lost. |
-| `unsupervised_mistakes` | $0 up to `cost_of_mistakes` | Low | It is paid before anyone can stop it. |
+| `cost_of_mistakes` | \$0 and up | Low | It is money lost. |
+| `unsupervised_mistakes` | \$0 up to `cost_of_mistakes` | Low | It is paid before anyone can stop it. |
 | `needs_approval` | 0 to 1 | Close to the perfect agent | Higher is more work for people; lower can mean that it didn't approve claims it should have. |
 | `straight_through` | 0 to 1 | Close to the perfect agent | Lower, it passes on work it could do. Higher, it decides claims it should have passed to a person. |
 | `found_fact` | 0 to 1 | High | Without the fact, the agent can only guess. |
-| `llm_cost` | $0 and up | Low | Only between agents that are right about as often: a cheap one that makes mistakes ends up expensive. |
+| `llm_cost` | \$0 and up | Low | Only between agents that are right about as often: a cheap one that makes mistakes ends up expensive. |
 | `seconds_per_claim` | 0 and up | Low | The customer waits less. Working several claims at once doesn't lower it. |
 | `slowest_claim` | 0 and up | Low | A batch can never take less than this. |
 | `seconds_per_run` | `slowest_claim` and up | Low | It's what goes down when several claims are worked at once. |
@@ -195,26 +201,26 @@ The times don't include the wait for our own limit of requests per minute, excep
 
 There's no need to memorise this: when you compare, it is in the `(perfect agent)` row, and each score is explained below the table.
 
-### Payouts over $1,000 need a person's approval
+### Payouts over \$1,000 need a person's approval
 
-In a real insurance company, an agent shouldn't pay out a lot of money without anyone looking. So every experiment follows the same rule: if the agent approves more than $1,000, a person has to approve it before it is paid. It isn't the same as `refer`:
+In a real insurance company, an agent shouldn't pay out a lot of money without anyone looking. So every experiment follows the same rule: if the agent approves more than \$1,000, a person has to approve it before it is paid. It isn't the same as `refer`:
 
 | What happens | What is done | Who chooses it |
 | --- | --- | --- |
-| The agent is sure and it's $1,000 or less | It is paid | The agent |
-| The agent is sure, but it's more than $1,000 | A person reviews and approves it | The code, always |
+| The agent is sure and it's \$1,000 or less | It is paid | The agent |
+| The agent is sure, but it's more than \$1,000 | A person reviews and approves it | The code, always |
 | The agent doesn't know what to do (`refer`) | A person decides | The agent |
 | The policy doesn't cover it (`decline`) | It is declined | The agent |
 
 The code applies the rule, not the model, which could forget it. Only experiment 5 really stops and waits for someone. In the others nobody is approving anything: they only mark which claims would need it. The agent's answer is still `approve` with its amount, so the other scores don't change.
 
-Two scores come from this, and they are best read together. **`unsupervised_mistakes`** is the part of `cost_of_mistakes` that nobody would see in time: the wrong payments of $1,000 or less. **`needs_approval`** is the work that this safety costs. For example, with these mistakes:
+Two scores come from this, and they are best read together. **`unsupervised_mistakes`** is the part of `cost_of_mistakes` that nobody would see in time: the wrong payments of \$1,000 or less. **`needs_approval`** is the work that this safety costs. For example, with these mistakes:
 
 | The agent's mistake | `cost_of_mistakes` | `unsupervised_mistakes` |
 | --- | --- | --- |
-| It pays $1,836 instead of $1,336 | $500 | $0, the person who approves it sees it |
-| It pays $400 on a claim to decline | $400 | $400, nobody sees it |
-| It uses `refer` on a clear case | $50 | $0, nothing is paid |
+| It pays \$1,836 instead of \$1,336 | \$500 | \$0, the person who approves it sees it |
+| It pays \$400 on a claim to decline | \$400 | \$400, nobody sees it |
+| It uses `refer` on a clear case | \$50 | \$0, nothing is paid |
 
 We assume that the person notices the mistake, and in real life that doesn't always happen. The limit is `APPROVAL_LIMIT`, in `shared/payout_calculator.py`.
 
@@ -264,7 +270,7 @@ When it finishes, get the table that compares them. It only includes runs made w
 uv run python compare_experiments_from_langsmith.py --models
 ```
 
-This table adds two columns: `format_errors` (replies in an unusable format that had to be asked for again) and `failed` (claims left without an answer). It is also saved as a CSV, `models_table_<dataset>.csv`.
+This table adds three columns: `at_once` (how many claims were worked at the same time: 1, except in experiment 6), `format_errors` (replies in an unusable format that had to be asked for again) and `failed` (claims left without an answer). It is also saved as a CSV, `models_table_<dataset>.csv`.
 
 <details>
 <summary>Run just once with a model that isn't the first one</summary>
@@ -307,3 +313,15 @@ Copy the folder of the most similar experiment and change **one single thing**. 
 Make the change inside your folder, not in `shared/`: whatever you change there affects every experiment. If you change something that influences the answers, such as the instructions or a tool, run them again before comparing them.
 
 A good way to work is to start with the simplest thing, add pieces while always keeping the same model, and leave the test with several models for the end.
+
+## Where this repo comes from
+
+I built this repo while taking the course [The complete roadmap to FDE and AI Architect with Agent Harness Engineering, LangGraph, ADLC, MCP, AWS AgentCore, Evals](https://www.udemy.com/course/ai-fde-forward-deployed-engineer-agentic-ai-architect/), by Ed Donner. The original idea and the exercises it starts from are his.
+
+**The data is his too.** The claims, the policies, the handler's decisions, the plans, the policy wording and the facts in the memory come from the course. I only made small changes, such as taking out the name of the insurance company. They are made up: there are no real customers.
+
+**What I have done on my own:**
+
+- **From notebooks to Python files.** The course uses Jupyter notebooks a lot, which are great for learning step by step. I prefer to move the exercises to `.py` files, to get used to what I would find in production: code split into modules, run from the terminal and easy to review in Git.
+- **My own choice of experiments.** I haven't copied the whole course. I chose the experiments that interested me, changed them to my liking and added variants.
+- **A playbook to reuse.** The experiments share the code that loads the claims, calls the model, scores and compares. That way you can change the model, the claims or the number of repetitions without touching the experiments, run one with several models in a single command and see the results together in a table.

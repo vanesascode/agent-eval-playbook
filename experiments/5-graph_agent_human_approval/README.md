@@ -32,6 +32,8 @@ uv run python compare_experiments_from_langsmith.py 3-agent_calculator 5-graph_a
 
 The score is given at `decide`, so a claim counts even if it is left waiting for approval. `harder` is the dataset with the most high payouts: 12 of 25, against 5 in `even-harder`.
 
+When it finishes, the [confusion matrix](../../README.md#your-first-evaluation) opens in the browser.
+
 **Compare it with number 3, and expect similar scores.** The agent knows the same: saving the steps gives it no new information. If they are similar, that's a good sign: you have added pauses and recovery without making the decisions worse. `seconds_per_claim` includes the time it takes to save to the database.
 
 ## See the claims that are waiting, and approve them
@@ -60,7 +62,7 @@ The scores don't tell you whether the agent stops when it should, or survives a 
 uv run python 5-graph_agent_human_approval/check_durability.py
 ```
 
-It checks that it only stops over $1,000, that it goes on where it was after the program is killed, that a payment cut short can be finished, and that it never pays twice. Every line has to say `PASS`. It uses your database, and deletes what it saved when it finishes.
+It checks that it only stops over \$1,000, that it goes on where it was after the program is killed, that a payment cut short can be finished, and that it never pays twice. Every line has to say `PASS`. It uses your database, and deletes what it saved when it finishes.
 
 ## If you take it to production: a table of your own for the runs
 
