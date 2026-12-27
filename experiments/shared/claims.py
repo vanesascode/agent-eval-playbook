@@ -26,7 +26,7 @@ DATASETS = {
         "description": "Harder claims with the handlers' decisions",
     },
     # Most of these claims turn on a fact that is not in the claim (what a device is, when a storm was named...).
-    # Those facts are in data/knowledge.json, and only experiment 3 can look them up.
+    # Those facts are in data/knowledge.json, and only experiment 4 can look them up.
     "even-harder": {
         "folder": "even_harder",
         "name": "even-harder-claims",

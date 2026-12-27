@@ -1,6 +1,6 @@
-"""Experiment 2: the agent of experiment 1, plus a payout calculator.
+"""Experiment 3: the agent of experiment 2, plus a payout calculator.
 
-Run it from experiments/:  uv run python 2-agent_2_tools/run_langsmith.py
+Run it from experiments/:  uv run python 3-agent_calculator/run_langsmith.py
 """
 
 import sys

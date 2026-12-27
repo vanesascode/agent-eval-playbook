@@ -47,7 +47,7 @@ def unsupervised_mistake(answer, expected):
 def found_fact(answer, expected):
     """For a claim that needs a fact from the knowledge base, whether the agent's searches brought it back.
 
-    None when it does not apply: the claim needs no fact, or the agent has no memory (experiments 0, 1 and 2).
+    None when it does not apply: the claim needs no fact, or the agent has no memory (experiments 1, 2 and 3).
     """
     if not expected.get("needs") or "retrieved" not in answer:
         return None
@@ -144,10 +144,15 @@ def score_table(pairs):
             "found_fact": found_fact(answer, expected),
             "llm_cost": answer["cost"],
             "rationale": answer["rationale"],
+            "seconds": answer.get("seconds"),
+            "replies_429": answer.get("replies_429"),
+            # Only experiment 6 has these two. The others work one claim at a time.
+            "tries": len(answer["attempts"]) if "attempts" in answer else None,
+            "seconds_per_run": answer.get("seconds_per_run"),  # the same in all the claims of a batch
         })
     return pd.DataFrame(rows).sort_values("claim_id")
 
-# takes the table of one run (one row per claim) and sums it up in a dictionary with 10 scores (11 if the agent has a memory). It is the summary sent to LangSmith as the scores of the run, and the one average_scores averages when you repeat the experiment
+# takes the table of one run (one row per claim) and sums it up in a dictionary with 10 scores, plus the ones that only some runs have (found_fact, and the ones of time and retries). It is the summary sent to LangSmith as the scores of the run, and the one average_scores averages when you repeat the experiment
 def run_scores(table):
     """The scores for a whole run."""
     # - agent_approvals: the claims the agent approved.
@@ -170,6 +175,21 @@ def run_scores(table):
     found = table["found_fact"].dropna()
     if len(found):  # no claim of the "harder" dataset needs a fact, so there the score does not exist
         scores["found_fact"] = found.astype(float).mean()
+
+    def known(column):  # whether every claim has that number. The perfect agent does not: being right has no known time
+        return table[column].notna().all()
+
+    if known("seconds"):
+        scores["seconds_per_claim"] = table["seconds"].mean()  # what ONE claim takes, on average. Working several at once does not change it
+        scores["slowest_claim"] = table["seconds"].max()
+    if known("seconds_per_run"):
+        # What the WHOLE batch took, from the start of the first claim to the end of the last, also counting the ones that failed.
+        # This is what goes down with several at once.
+        scores["seconds_per_run"] = table["seconds_per_run"].max()
+    if known("replies_429"):
+        scores["replies_429"] = table["replies_429"].sum()
+    if known("tries"):
+        scores["retried_claims"] = (table["tries"] > 1).sum()  # claims that RetryPolicy had to start again
     return scores
 
 

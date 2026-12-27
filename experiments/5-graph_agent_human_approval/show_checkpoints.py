@@ -1,11 +1,11 @@
-"""See what experiment 4 has saved in the database, and approve the claims that are waiting. It is free: no model is called.
+"""See what experiment 5 has saved in the database, and approve the claims that are waiting. It is free: no model is called.
 
 From experiments/:
 
-    uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py                                      the claims that are waiting
-    uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1                    every step saved of one claim
-    uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"   approve it: it is paid
-    uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --finish           pay it, if the payment was cut short
+    uv run python 5-graph_agent_human_approval/show_checkpoints.py                                      the claims that are waiting
+    uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1                    every step saved of one claim
+    uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"   approve it: it is paid
+    uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1 --finish           pay it, if the payment was cut short
 
 Approving and paying are two steps. If the program is cut short between them, the approval is saved but the claim is not paid:
 the list shows it apart, and --finish pays it, without asking for another approval.
@@ -94,7 +94,7 @@ def show_steps(graph, pool, thread_id):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="See the claims saved by experiment 4, and approve the ones that are waiting")
+    parser = argparse.ArgumentParser(description="See the claims saved by experiment 5, and approve the ones that are waiting")
     parser.add_argument("thread", nargs="?", help="the name of a saved claim, for example CLM-1317-3fa9c2d1")
     parser.add_argument("--approve", metavar="NAME", help="approve that claim, with the name of the person who does it")
     parser.add_argument("--finish", action="store_true", help="pay that claim, if it was approved but the payment was cut short")

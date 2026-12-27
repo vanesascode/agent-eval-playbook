@@ -10,11 +10,11 @@
 # The experiments have to be from the same dataset. --dataset chooses which one (harder or even-harder);
 # without it, DEFAULT_DATASET in shared/settings.py.
 #
-# Usage (from experiments/):  uv run python export_rationales_from_langsmith.py 2-agent_2_tools
-#                             uv run python export_rationales_from_langsmith.py 1-agent_1_tool 2-agent_2_tools   (both, side by side)
+# Usage (from experiments/):  uv run python export_rationales_from_langsmith.py 3-agent_calculator
+#                             uv run python export_rationales_from_langsmith.py 2-agent_basic 3-agent_calculator   (both, side by side)
 # Each argument can be the folder of the experiment, alone or with the model and the effort (it takes the most recent run),
-# or the full name (2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a, exactly that run). With no arguments, it lists the experiments there are.
-# The CSV is saved in this folder (experiments/), with the names asked for in its own: rationales_harder_1-agent_1_tool_vs_2-agent_2_tools.csv
+# or the full name (3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a, exactly that run). To see the names there are: list_runs_from_langsmith.py
+# The CSV is saved in this folder (experiments/), with the names asked for in its own: rationales_harder_2-agent_basic_vs_3-agent_calculator.csv
 
 import asyncio
 import datetime
@@ -36,12 +36,12 @@ SEARCH_DAYS = 90
 
 
 def names_from_command_line():
-    """The experiment names given to the script. The terminal completes a folder as `.\\2-agent_2_tools\\`: only the name is kept."""
+    """The experiment names given to the script. The terminal completes a folder as `.\\3-agent_calculator\\`: only the name is kept."""
     return [name.strip("./\\") for name in sys.argv[1:]]
 
 
 def folder_of(project_name, model, reasoning):
-    """The folder of the experiment that a LangSmith name belongs to: `2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a` -> `2-agent_2_tools`."""
+    """The folder of the experiment that a LangSmith name belongs to: `3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a` -> `3-agent_calculator`."""
     return project_name.split(f"-{model.replace('/', '-')}-{reasoning}-")[0]
 
 
@@ -49,7 +49,7 @@ def is_asked_for(project, name):
     """Whether a name written by the user (the folder, alone or with the model and the effort, or the full name) means this experiment."""
     if project.name == name:
         return True
-    # The whole folder has to be the same: when 2-agent_2_tools is asked for, a result of 2-agent_2_tools_v2 will not do.
+    # The whole folder has to be the same: when 3-agent_calculator is asked for, a result of 3-agent_calculator_v2 will not do.
     meta = (project.extra or {}).get("metadata", {})
     folder = folder_of(project.name, meta.get("model", ""), meta.get("reasoning", ""))
     return project.name.startswith(f"{name}-") and (name == folder or name.startswith(f"{folder}-"))
@@ -59,7 +59,7 @@ def find_experiment(name_or_prefix):
     """The experiment with exactly that name, or else the most recent one of that folder (and model and effort, if they are given)."""
     # SDK call 1 - client.list_projects: in LangSmith an experiment is stored as a "project".
     # reference_dataset_name leaves only the experiments run on our dataset, and from those we take the ones that
-    # match what we were asked for. The names look like "2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a":
+    # match what we were asked for. The names look like "3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a":
     # the prefix we gave in client.evaluate(experiment_prefix=...) plus a random suffix.
     experiments = [
         project
@@ -182,8 +182,7 @@ def build_table(prefixes):
 if __name__ == "__main__":
     names = names_from_command_line()
     if not names:
-        available = sorted({project.name for project in client.list_projects(reference_dataset_name=DATASET)})
-        raise SystemExit('Pass at least one experiment name, for example: 2-agent_2_tools\nExperiments in the dataset ' + DATASET + ':\n  ' + "\n  ".join(available))
+        raise SystemExit("Pass at least one experiment name, for example: 3-agent_calculator\nTo see the names there are: uv run python list_runs_from_langsmith.py")
     table = build_table(names)
     output = Path(__file__).parent / (re.sub(r"[^\w.-]", "_", f"rationales_{DATASET_KEY}_" + "_vs_".join(names)) + ".csv")
     # utf-8-sig adds a mark (BOM) so that Excel opens accents and symbols correctly.

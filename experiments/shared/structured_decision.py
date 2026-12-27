@@ -1,12 +1,11 @@
-"""Asking the model for its decision as one JSON with fixed fields (Structured Outputs). Experiments 0 and 4 use it."""
+"""Asking the model for its decision as one JSON with fixed fields (Structured Outputs). Experiments 1 and 5 use it."""
 
-import time
 from typing import Literal
 
 from openai import ContentFilterFinishReasonError, LengthFinishReasonError
 from pydantic import BaseModel, Field, ValidationError
 
-from shared.model import build_llm, call_cost, waited_so_far
+from shared.model import build_llm, call_cost, measure_calls
 
 
 class ClaimDecision(BaseModel):
@@ -27,8 +26,8 @@ single_call = llm.with_structured_output(ClaimDecision, include_raw=True)
 
 
 def ask_for_decision(messages, claim_id):
-    """Ask the model for its decision, with the cost, the seconds it took (without the waiting for the rate limit) and the unusable replies it needed."""
-    answer, cost, seconds, format_errors = None, 0.0, 0.0, 0
+    """Ask the model for its decision, with the cost, the seconds it took (without the waiting for the rate limit), the 429s and the unusable replies it needed."""
+    answer, cost, replies_429, format_errors = None, 0.0, 0, 0
 
     # RETRIES (why this loop exists)
     # We ask the model for ONE single JSON, for example {"decision": "approve", "payout": 1335.9, ...}. Now and then it
@@ -41,19 +40,19 @@ def ask_for_decision(messages, claim_id):
     # If all 3 are bad, the claim FAILS (raise, below): it is not disguised as a "refer", because "it could not answer" is
     # not the same as "it decided to refer it". That claim is shown in the `failed` column and is not scored.
     for attempt in range(1, 4):
-        # Stopwatch: the time and how long the limiter has made us wait so far, to measure only what the model takes (`speed` column).
-        waited, start = waited_so_far(), time.time()
         try:
-            result = single_call.invoke(messages)
+            with measure_calls() as meter:  # the stopwatch: what the model really takes, without the wait for our limiter
+                result = single_call.invoke(messages)
         except (ValidationError, LengthFinishReasonError, ContentFilterFinishReasonError) as error:
             # Three kinds of unusable reply: badly formed JSON (ValidationError), cut off for being too
             # long (LengthFinishReasonError) or blocked by the content filter (ContentFilterFinishReasonError).
             # The cost of such a try is lost: there is no message to read it from.
             format_errors += 1
+            replies_429 += meter.replies_429
             last_error = error
             print(f"{claim_id}: {type(error).__name__} on try {attempt}, asking again")
             continue
-        seconds = time.time() - start - (waited_so_far() - waited)
+        replies_429 += meter.replies_429
         cost += call_cost([result["raw"]])  # even if the reply is no use, this call does have a cost
         if result["parsed"] is None:
             format_errors += 1  # the reply arrived, but it does not fit ClaimDecision
@@ -65,4 +64,4 @@ def ask_for_decision(messages, claim_id):
 
     if answer is None:
         raise RuntimeError(f"{claim_id}: no usable reply after 3 tries ({type(last_error).__name__})") from last_error
-    return {**answer, "cost": cost, "seconds": round(seconds, 2), "format_errors": format_errors}
+    return {**answer, "cost": cost, "seconds": round(meter.seconds, 2), "replies_429": replies_429, "format_errors": format_errors}

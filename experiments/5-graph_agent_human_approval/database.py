@@ -40,7 +40,7 @@ def open_database():
     url = os.getenv("DATABASE_URL")
     if not url:
         raise SystemExit(
-            "DATABASE_URL is missing: experiment 4 saves its state in a Postgres database.\n"
+            "DATABASE_URL is missing: experiment 5 saves its state in a Postgres database.\n"
             "In Supabase: Connect > Direct > Session pooler. Copy that address, with your password in it, to DATABASE_URL in .env"
         )
     try:

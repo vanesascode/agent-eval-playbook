@@ -1,6 +1,6 @@
-"""Experiment 0: one call to the model, with no agent and no tools.
+"""Experiment 1: one call to the model, with no agent and no tools.
 
-Run it from experiments/:  uv run python 0-llm_call/run_langsmith.py
+Run it from experiments/:  uv run python 1-llm_call/run_langsmith.py
 """
 
 import sys

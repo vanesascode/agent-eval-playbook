@@ -1,6 +1,6 @@
-"""Experiment 1, the baseline: an agent with one tool, to record its decision.
+"""Experiment 2, the baseline: an agent with one tool, to record its decision.
 
-Run it from experiments/:  uv run python 1-agent_1_tool/run_langsmith.py
+Run it from experiments/:  uv run python 2-agent_basic/run_langsmith.py
 """
 
 import sys

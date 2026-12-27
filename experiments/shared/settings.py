@@ -10,7 +10,7 @@ call, and `call_cost` (model.py) adds it up. Reasoning effort: none, low, medium
 
 TINY, N_TIMES and DEFAULT_DATASET are here too. All the experiments read them from this file.
 
-The experiment name is its folder, the model and the effort (for example `2-agent_2_tools-openai-gpt-6-luna-high`), so
+The experiment name is its folder, the model and the effort (for example `3-agent_calculator-openai-gpt-6-luna-high`), so
 you can tell the experiments apart at a glance in LangSmith. LangSmith adds a random suffix at the end.
 """
 
@@ -30,18 +30,21 @@ N_TIMES = 1  # how many times the experiment is repeated (each repetition is one
 DEFAULT_DATASET = "harder"
 
 # ---------------------------------------------------------------------------
-# LIMIT OF REQUESTS PER MINUTE (why it exists; the one that waits is TimedRateLimiter in model.py)
+# LIMIT OF REQUESTS PER MINUTE (a brake of our own; the one that waits is TimedRateLimiter in model.py)
 #
-# Problem: OpenRouter limits new accounts to 20 requests per minute and model. Our experiment is sequential and a
-# call takes ~1.5 s, so it made ~40 per minute: after the first minute, OpenRouter answered "429 Rate limit
-# exceeded" and the claims failed with no answer.
+# None = no limit, which is how it is now. If you get many "429 Too Many Requests" replies, set it to 18.
 #
-# Solution: wait between one call and the next so as not to go over this number. 18 and not 20, to leave a margin.
-# None = no limit (try removing it when the account is older or has more credit).
+# Why it exists: with a new account, OpenRouter stopped us at 20 requests per minute and model, and the claims failed with no answer.
+# With 18 (not 20, to leave a margin) the program waits between one call and the next so as not to go over that number.
 #
-# Consequence: each call takes at least ~3.3 s (60 / 18), so running all the models is slower.
+# Why it is off: we no longer needed it. On December 27, 2026, 25 claims at once (64 calls in 8 seconds) got no 429 at all. That was
+# one run with one model, so your account may be different: look at the replies_429
+# score and at the claims that failed (their 429s are not in that score, but they are in the summary that experiment 6 prints).
+#
+# What it costs to turn it on: each call takes at least ~3.3 s (60 / 18), and experiment 6 saves hardly any time, because all its
+# agents share the 18 calls.
 # ---------------------------------------------------------------------------
-MAX_REQUESTS_PER_MINUTE = 18
+MAX_REQUESTS_PER_MINUTE = None
 
 MODELS = [
     {"model": "openai/gpt-6-luna", "effort": "none"},
@@ -72,5 +75,5 @@ REASONING_EFFORT = _entry["effort"]
 
 
 def experiment_name(script):
-    """The name of the experiment in LangSmith: the folder of the script (pass `__file__`), then the model and the effort, for example `0-llm_call-openai-gpt-6-luna-none`."""
+    """The name of the experiment in LangSmith: the folder of the script (pass `__file__`), then the model and the effort, for example `1-llm_call-openai-gpt-6-luna-none`."""
     return f"{Path(script).resolve().parent.name}-{MODEL.replace('/', '-')}-{REASONING_EFFORT}"

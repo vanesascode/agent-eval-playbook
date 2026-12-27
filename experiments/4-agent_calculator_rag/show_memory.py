@@ -6,10 +6,10 @@
 
 From experiments/ (without `python`: uv reads the lines at the top and uses the same Qdrant version as the agent):
 
-    uv run 3-agent_3_tools_rag/show_memory.py                          every fact stored, checked against knowledge.json
-    uv run 3-agent_3_tools_rag/show_memory.py "storm near Cancun"      what the agent gets if it searches for that
+    uv run 4-agent_calculator_rag/show_memory.py                          every fact stored, checked against knowledge.json
+    uv run 4-agent_calculator_rag/show_memory.py "storm near Cancun"      what the agent gets if it searches for that
 
-The database is there once experiment 3 has been run. This script reads a copy of it, so it cannot change anything.
+The database is there once experiment 4 has been run. This script reads a copy of it, so it cannot change anything.
 """
 
 import json
@@ -22,7 +22,7 @@ try:
     from fastembed import TextEmbedding
     from qdrant_client import QdrantClient
 except ImportError:
-    raise SystemExit("Run it without `python`: uv run 3-agent_3_tools_rag/show_memory.py")
+    raise SystemExit("Run it without `python`: uv run 4-agent_calculator_rag/show_memory.py")
 
 KNOWLEDGE = Path(__file__).parents[2] / "data" / "knowledge.json"
 MEMORY = Path(__file__).parent / "qdrant_data"
@@ -44,7 +44,7 @@ def show_facts(database):
     if stored == expected:
         print(f"\nOK: {len(stored)} facts, the same as in knowledge.json")
     else:
-        print(f"\nDIFFERENT: {len(stored)} facts here and {len(expected)} in knowledge.json. Running experiment 3 loads them again")
+        print(f"\nDIFFERENT: {len(stored)} facts here and {len(expected)} in knowledge.json. Running experiment 4 loads them again")
 
 
 def search(database, text):
@@ -57,7 +57,7 @@ def search(database, text):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if not (MEMORY / "loaded.txt").exists():
-        raise SystemExit("There is no memory yet: run experiment 3 first (3-agent_3_tools_rag/run_langsmith.py)")
+        raise SystemExit("There is no memory yet: run experiment 4 first (4-agent_calculator_rag/run_langsmith.py)")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / "qdrant_data"
         shutil.copytree(MEMORY, copy, ignore=shutil.ignore_patterns(".lock"))
