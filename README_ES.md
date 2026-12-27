@@ -113,21 +113,25 @@ Es lo normal: lanzas `3-agent_calculator` hoy, cambias de modelo y mañana lo la
 
 **Se usa siempre el más reciente.** Si lo lanzaste con varias repeticiones (`N_TIMES`), se hace la media de todas. Si es el que quieres, no necesitas saber nada más y puedes saltarte el resto de este apartado.
 
-Si quieres otro, tienes que escribir más parte de su nombre. Para ver los nombres de todos los resultados guardados, lanza este comando sin nada detrás (o con `--dataset`, para ver los de otro dataset):
+Si quieres otro, tienes que escribir más parte de su nombre. Para ver todos los resultados guardados, de los dos datasets, lanza este comando:
 
 ```
-uv run python export_rationales_from_langsmith.py
+uv run python list_runs_from_langsmith.py
 ```
+
+Enseña cuándo se lanzó cada uno, cuántos claims usó y su nombre completo. Solo lee, así que es gratis.
 
 Imagina que te salen estos tres:
 
 ```
-3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a      (lunes)
-3-agent_calculator-openai-gpt-6-luna-none-71c2e9d4      (martes)
-3-agent_calculator-meta-muse-ember-high-3fa90c18        (miércoles)
+Runs with the dataset harder (3)
+  LAUNCHED          CLAIMS     NAME
+  2026-01-14 10:20  25 claims  3-agent_calculator-meta-muse-ember-high-3fa90c18
+  2026-01-13 17:05  25 claims  3-agent_calculator-openai-gpt-6-luna-none-71c2e9d4
+  2026-01-12 09:30  25 claims  3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a
 ```
 
-El nombre lleva el experimento, el modelo (`openai-gpt-6-luna`), su nivel de razonamiento (`none`) y un código aleatorio que lo hace único. Los días no aparecen en la lista: los hemos añadido para el ejemplo. Según lo que escribas, se usa uno u otro:
+El nombre lleva el experimento, el modelo (`openai-gpt-6-luna`), su nivel de razonamiento (`none`) y un código aleatorio que lo hace único. Esos días son un lunes (el 12), un martes y un miércoles. Según lo que escribas, se usa uno u otro:
 
 | Escribes | Se usa | Por qué |
 | --- | --- | --- |

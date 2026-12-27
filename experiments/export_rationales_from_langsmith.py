@@ -13,7 +13,7 @@
 # Usage (from experiments/):  uv run python export_rationales_from_langsmith.py 3-agent_calculator
 #                             uv run python export_rationales_from_langsmith.py 2-agent_basic 3-agent_calculator   (both, side by side)
 # Each argument can be the folder of the experiment, alone or with the model and the effort (it takes the most recent run),
-# or the full name (3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a, exactly that run). With no arguments, it lists the experiments there are.
+# or the full name (3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a, exactly that run). To see the names there are: list_runs_from_langsmith.py
 # The CSV is saved in this folder (experiments/), with the names asked for in its own: rationales_harder_2-agent_basic_vs_3-agent_calculator.csv
 
 import asyncio
@@ -182,8 +182,7 @@ def build_table(prefixes):
 if __name__ == "__main__":
     names = names_from_command_line()
     if not names:
-        available = sorted({project.name for project in client.list_projects(reference_dataset_name=DATASET)})
-        raise SystemExit('Pass at least one experiment name, for example: 3-agent_calculator\nExperiments in the dataset ' + DATASET + ':\n  ' + "\n  ".join(available))
+        raise SystemExit("Pass at least one experiment name, for example: 3-agent_calculator\nTo see the names there are: uv run python list_runs_from_langsmith.py")
     table = build_table(names)
     output = Path(__file__).parent / (re.sub(r"[^\w.-]", "_", f"rationales_{DATASET_KEY}_" + "_vs_".join(names)) + ".csv")
     # utf-8-sig adds a mark (BOM) so that Excel opens accents and symbols correctly.
