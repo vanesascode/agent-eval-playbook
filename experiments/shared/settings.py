@@ -38,7 +38,8 @@ DEFAULT_DATASET = "harder"
 # With 18 (not 20, to leave a margin) the program waits between one call and the next so as not to go over that number.
 #
 # Why it is off: we no longer needed it. On December 27, 2026, 25 claims at once (64 calls in 8 seconds) got no 429 at all. That was
-# one run with one model, so your account may be different: the replies_429 score tells you.
+# one run with one model, so your account may be different: look at the replies_429
+# score and at the claims that failed (their 429s are not in that score, but they are in the summary that experiment 6 prints).
 #
 # What it costs to turn it on: each call takes at least ~3.3 s (60 / 18), and experiment 6 saves hardly any time, because all its
 # agents share the 18 calls.

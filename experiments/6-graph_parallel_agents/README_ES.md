@@ -70,7 +70,7 @@ El experimento 3 no tiene `seconds_per_run`. Como va de uno en uno, es más o me
 
 Para comparar 5 a la vez con 25, usa los nombres completos de los dos lanzamientos, porque los dos empiezan por `6-graph_parallel_agents`. LangSmith guarda cuántos había en el campo `max_concurrency` del experimento.
 
-**Cómo saber si hay demasiados agentes:** mira `replies_429`, `retried_claims` y los claims que fallaron.
+**Cómo saber si hay demasiados agentes:** mira la línea `Problems` que sale en la terminal al acabar el lote. Cuenta las respuestas 429, los claims que se volvieron a empezar y los que fallaron. Las notas `replies_429` y `retried_claims` no incluyen los claims que fallaron del todo.
 
 - Si todo es 0, caben más.
 - Si hay respuestas 429 pero ningún fallo, funciona, pero estás cerca del límite. Seguramente `seconds_per_claim` habrá subido.
@@ -107,7 +107,7 @@ Hay dos formas de tratarlo, y este repo tiene las dos:
 
 **Por qué está apagado.** Todos los agentes compartirían el freno. Es como abrir cinco cajas en un supermercado con una sola puerta, que deja entrar a un cliente cada 3,3 segundos: casi siempre hay cuatro cajas vacías. Sin él, solo te protegen los reintentos. En nuestra prueba, 25 claims a la vez no recibieron ningún 429.
 
-**Cómo saber si te hace falta.** Mira `replies_429`: cuenta cuántas veces OpenRouter ha dicho «demasiado rápido». Si es 0 o casi, puedes seguir sin freno. Si es alto, algo que puede pasar con una cuenta nueva, baja `MAX_CONCURRENCY` o enciende el freno con `MAX_REQUESTS_PER_MINUTE = 18`.
+**Cómo saber si te hace falta.** Mira la línea `Problems` del resumen: dice cuántas veces respondió OpenRouter con un 429, también en los claims que fallaron. Si es 0 o casi, puedes seguir sin freno. Si es alto, algo que puede pasar con una cuenta nueva, baja `MAX_CONCURRENCY` o enciende el freno con `MAX_REQUESTS_PER_MINUTE = 18`.
 
 ## Probarlo gratis
 

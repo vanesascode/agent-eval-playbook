@@ -70,7 +70,7 @@ Experiment 3 has no `seconds_per_run`. As it goes one by one, it's about `second
 
 To compare 5 at once with 25, use the full names of the two runs: both start with `6-graph_parallel_agents`. LangSmith saves how many there were in the `max_concurrency` field of the experiment.
 
-**How to know if there are too many agents:** look at `replies_429`, `retried_claims` and the claims that failed.
+**How to know if there are too many agents:** look at the `Problems` line that the terminal prints at the end of the batch. It counts the 429 replies, the claims started again and the ones that failed. The `replies_429` and `retried_claims` scores leave out the claims that failed for good.
 
 - If all of them are 0, there is room for more.
 - If there are 429 replies but no failures, it works, but you are close to the limit. `seconds_per_claim` will probably have gone up.
@@ -107,7 +107,7 @@ There are two ways to deal with it, and this repo has both:
 
 **Why it's off.** All the agents would share the brake. It's like opening five checkouts in a supermarket with a single door that lets in one customer every 3.3 seconds: four of them are nearly always empty. Without it, only the retries protect you. In our test, 25 claims at once got no 429 at all.
 
-**How to know if you need it.** Look at `replies_429`: it counts how many times OpenRouter said "too fast". If it's 0 or almost, you can go on without the brake. If it's high, which can happen with a new account, lower `MAX_CONCURRENCY` or turn the brake on with `MAX_REQUESTS_PER_MINUTE = 18`.
+**How to know if you need it.** Look at the `Problems` line of the summary: it says how many times OpenRouter replied with a 429, also on the claims that failed. If it's 0 or almost, you can go on without the brake. If it's high, which can happen with a new account, lower `MAX_CONCURRENCY` or turn the brake on with `MAX_REQUESTS_PER_MINUTE = 18`.
 
 ## Test it for free
 

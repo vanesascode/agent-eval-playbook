@@ -223,8 +223,8 @@ The others help you understand why it fails:
 | `seconds_per_claim` | How long does one claim take, on average? |
 | `slowest_claim` | How long does the slowest claim take? |
 | `seconds_per_run` | How long does the whole batch take, also counting the claims that fail? Only in experiment 6, which works several at once. |
-| `replies_429` | How many times did OpenRouter answer "too many requests"? |
-| `retried_claims` | How many claims had to be started again from the beginning? Only in experiment 6. |
+| `replies_429` | How many times did OpenRouter answer "too many requests", on the claims that were answered in the end? |
+| `retried_claims` | How many claims had to be started again from the beginning, and were answered in the end? Only in experiment 6. |
 
 ### What a good score looks like
 
@@ -250,6 +250,8 @@ The others help you understand why it fails:
 If you turn on the limit of requests per minute (`MAX_REQUESTS_PER_MINUTE`), the times don't include that wait, except `seconds_per_run`.
 
 `cost_of_mistakes`, `unsupervised_mistakes`, `llm_cost`, `seconds_per_run`, `replies_429` and `retried_claims` are for the whole run: only compare runs with the same number of claims.
+
+No score counts the claims that failed for good, except `seconds_per_run`. That's why a 0 in `replies_429` or `retried_claims` doesn't mean that all went well: also check whether the terminal warns of failed claims.
 
 **The perfect agent** is one that gets everything right. It is the target for the two scores where the ideal is neither the highest nor the lowest value. With the 25 claims it would get:
 

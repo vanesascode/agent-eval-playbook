@@ -223,8 +223,8 @@ Las demás ayudan a entender por qué falla:
 | `seconds_per_claim` | ¿Cuánto tarda un claim, de media? |
 | `slowest_claim` | ¿Cuánto tarda el claim más lento? |
 | `seconds_per_run` | ¿Cuánto tarda el lote entero, contando también los claims que fallan? Solo en el experimento 6, que trabaja varios a la vez. |
-| `replies_429` | ¿Cuántas veces respondió OpenRouter «demasiadas peticiones»? |
-| `retried_claims` | ¿Cuántos claims hubo que volver a empezar desde el principio? Solo en el experimento 6. |
+| `replies_429` | ¿Cuántas veces respondió OpenRouter «demasiadas peticiones», en los claims que al final se respondieron? |
+| `retried_claims` | ¿Cuántos claims hubo que volver a empezar desde el principio, y al final se respondieron? Solo en el experimento 6. |
 
 ### Qué nota es buena
 
@@ -250,6 +250,8 @@ Las demás ayudan a entender por qué falla:
 Si activas el límite de peticiones por minuto (`MAX_REQUESTS_PER_MINUTE`), los tiempos no incluyen esa espera, salvo `seconds_per_run`.
 
 `cost_of_mistakes`, `unsupervised_mistakes`, `llm_cost`, `seconds_per_run`, `replies_429` y `retried_claims` son del lanzamiento entero: compara solo lanzamientos con el mismo número de claims.
+
+Ninguna nota cuenta los claims que fallaron del todo, salvo `seconds_per_run`. Por eso, un 0 en `replies_429` o en `retried_claims` no significa que todo fuera bien: mira también si la terminal avisa de claims fallidos.
 
 **El agente perfecto** es el que acertaría todo. Sirve de meta para las dos notas en las que lo ideal no es ni el máximo ni el mínimo. Con los 25 claims sacaría:
 

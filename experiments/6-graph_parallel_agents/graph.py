@@ -57,6 +57,15 @@ def now():
     return datetime.now().isoformat()
 
 
+def seconds_taken(tries):
+    """What a claim really took: from the start of its first attempt to the end of the last one, without the waits for our own limiter.
+
+    It counts the wait between attempts too (RETRY): the customer waits for that as well.
+    """
+    whole = datetime.fromisoformat(tries[-1]["finished"]) - datetime.fromisoformat(tries[0]["started"])
+    return whole.total_seconds() - sum(attempt["waited"] for attempt in tries)
+
+
 def build_dispatcher(get_claims, claim_agent, retry=RETRY):
     """The graph for ONE batch, ready to run.
 
@@ -87,14 +96,14 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
             print(style(f"{claim['claim_id']}: attempt {len(attempts[claim['claim_id']])} failed. {attempt['error'][:150]}", "warning"))
             raise  # it is noted, but the error has to reach LangGraph: it is what makes it try again
         finally:
-            attempt.update(finished=now(), replies_429=meter.replies_429, seconds=round(meter.seconds, 2), waited=round(meter.waited, 2))
+            attempt.update(finished=now(), replies_429=meter.replies_429, waited=round(meter.waited, 2))
         tries = attempts[claim["claim_id"]]
         return {"results": [{
             **answer,
             "claim_id": claim["claim_id"],
             "attempts": tries,
             # All the attempts count, also the failed ones: it is what the claim really took and the 429s it really got.
-            "seconds": round(sum(each["seconds"] for each in tries), 2),
+            "seconds": round(seconds_taken(tries), 2),
             "replies_429": sum(each["replies_429"] for each in tries),
         }]}
 
@@ -127,7 +136,7 @@ def build_dispatcher(get_claims, claim_agent, retry=RETRY):
             "llm_cost": sum(result["cost"] for result in answered),  # the calls of a failed attempt are not here: their cost is lost with the error
             "seconds": (max(times) - min(times)).total_seconds() if times else 0.0,
             "waited_for_limit": sum(attempt["waited"] for attempt in tries),  # by all the agents, because of MAX_REQUESTS_PER_MINUTE
-            "seconds_one_by_one": sum(attempt["seconds"] for attempt in tries),
+            "seconds_one_by_one": sum(seconds_taken(result["attempts"]) for result in results),
         }}
 
     builder = StateGraph(Dispatch)

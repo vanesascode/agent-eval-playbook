@@ -8,6 +8,7 @@ To see the timeline of the example too, in the browser:  add --plot
 
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -76,6 +77,10 @@ def run_checks():
     check("seconds_per_run is the time of the whole batch, also counting CLM-7, which failed", abs(scores["seconds_per_run"] - summary["seconds"]) < 0.01)
     check("seconds_per_run is less than the sum of the claims", scores["seconds_per_run"] < scores["seconds_per_claim"] * (len(CLAIMS) - 1))
     check("slowest_claim is CLM-3, which needed two attempts", scores["slowest_claim"] == answers["CLM-3"]["seconds"] and scores["retried_claims"] == 1)
+
+    first, second = answers["CLM-3"]["attempts"]
+    really_took = (datetime.fromisoformat(second["finished"]) - datetime.fromisoformat(first["started"])).total_seconds()
+    check("The time of CLM-3 also counts the wait between its two attempts", abs(answers["CLM-3"]["seconds"] - really_took) < 0.02)
 
     def agent_that_waits(claim):
         time.sleep(SECONDS)
