@@ -47,7 +47,7 @@ def unsupervised_mistake(answer, expected):
 def found_fact(answer, expected):
     """For a claim that needs a fact from the knowledge base, whether the agent's searches brought it back.
 
-    None when it does not apply: the claim needs no fact, or the agent has no memory (experiments 0, 1 and 2).
+    None when it does not apply: the claim needs no fact, or the agent has no memory (experiments 1, 2 and 3).
     """
     if not expected.get("needs") or "retrieved" not in answer:
         return None

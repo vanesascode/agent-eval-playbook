@@ -1,8 +1,8 @@
-"""Experiment 3: the agent of experiment 2, plus a memory of facts that it can search (RAG).
+"""Experiment 4: the agent of experiment 3, plus a memory of facts that it can search (RAG).
 
 The memory is in memory.py. To look inside it, show_memory.py.
 
-Run it from experiments/:  uv run python 3-agent_3_tools_rag/run_langsmith.py
+Run it from experiments/:  uv run python 4-agent_calculator_rag/run_langsmith.py
 """
 
 import sys
@@ -28,7 +28,7 @@ llm = build_llm()
 
 
 def build_agent(memory_search):
-    """The agent of experiment 2 plus the search in the memory. This is agentic RAG: the agent chooses when to search and for what."""
+    """The agent of experiment 3 plus the search in the memory. This is agentic RAG: the agent chooses when to search and for what."""
     return create_agent(
         model=llm,
         tools=[record_decision, calculate_payout, *memory_search],

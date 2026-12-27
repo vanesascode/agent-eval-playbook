@@ -29,7 +29,7 @@ class TimedRateLimiter(InMemoryRateLimiter):
             self.waited += time.monotonic() - start
 
     async def aacquire(self, *, blocking=True):
-        # The same for asynchronous calls (ainvoke), which are the ones in experiment 3.
+        # The same for asynchronous calls (ainvoke), which are the ones in experiment 4.
         start = time.monotonic()
         try:
             return await super().aacquire(blocking=blocking)

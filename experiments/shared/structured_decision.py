@@ -1,4 +1,4 @@
-"""Asking the model for its decision as one JSON with fixed fields (Structured Outputs). Experiments 0 and 4 use it."""
+"""Asking the model for its decision as one JSON with fixed fields (Structured Outputs). Experiments 1 and 5 use it."""
 
 import time
 from typing import Literal

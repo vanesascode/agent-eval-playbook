@@ -1,4 +1,4 @@
-"""Running an agent on one claim (experiments 1, 2 and 3)."""
+"""Running an agent on one claim (experiments 2, 3 and 4)."""
 
 import time
 

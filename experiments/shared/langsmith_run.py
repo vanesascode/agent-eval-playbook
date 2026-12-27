@@ -100,7 +100,7 @@ def evaluate(decide, options):
 
 
 async def evaluate_async(decide, options):
-    """The same as `evaluate`, for a `decide` that is asynchronous (experiment 3, because the memory tools are)."""
+    """The same as `evaluate`, for a `decide` that is asynchronous (experiment 4, because the memory tools are)."""
     async def target(inputs): # TARGET
         return await decide(inputs["claim"])
 

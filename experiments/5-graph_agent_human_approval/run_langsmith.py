@@ -1,9 +1,9 @@
-"""Experiment 4: the tools of experiment 2 in a LangGraph graph that saves every step and stops for a person's approval.
+"""Experiment 5: the tools of experiment 3 in a LangGraph graph that saves every step and stops for a person's approval.
 
 The graph is in graph.py and the database in database.py. It needs DATABASE_URL in .env (a Supabase project).
 To see the claims that are waiting and approve them, show_checkpoints.py.
 
-Run it from experiments/:  uv run python 4-agent_langgraph_checkpoints/run_langsmith.py
+Run it from experiments/:  uv run python 5-graph_agent_human_approval/run_langsmith.py
 """
 
 import sys
@@ -22,7 +22,7 @@ from shared.reports import show_answer  # noqa: E402
 from shared.structured_decision import ask_for_decision  # noqa: E402
 from shared.tools import calculate_payout  # noqa: E402
 
-# There is no tool to record the decision, as in experiment 2: the agent says it in its reply, and the decide step records it.
+# There is no tool to record the decision, as in experiment 3: the agent says it in its reply, and the decide step records it.
 DECISION_LINE = "\nUse the payout tool to work out the payout on an approved claim. When you have decided, give your decision, the payout it returns and your reasons.\n"
 SYSTEM_MESSAGE = SystemMessage(make_system_prompt(DECISION_LINE))
 model_with_tools = build_llm().bind_tools([calculate_payout])
@@ -71,4 +71,4 @@ if __name__ == "__main__":
             kind="Agent",
             description="The agent as a LangGraph graph that saves every step in Postgres and stops for approval over $1,000",
         )
-    print("\nThe claims that need approval are waiting in the database: uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py")
+    print("\nThe claims that need approval are waiting in the database: uv run python 5-graph_agent_human_approval/show_checkpoints.py")

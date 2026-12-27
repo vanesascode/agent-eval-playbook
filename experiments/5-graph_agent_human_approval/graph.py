@@ -1,6 +1,6 @@
 """The agent as a LangGraph graph. After every step, its state is saved in Postgres (a checkpoint).
 
-    agent <-> tools          the same loop as experiment 2: the model works with the payout calculator
+    agent <-> tools          the same loop as experiment 3: the model works with the payout calculator
       |
     decide                   the model gives its decision. This is the answer that gets scored
       |

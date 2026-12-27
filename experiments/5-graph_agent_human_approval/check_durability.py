@@ -1,9 +1,9 @@
-"""Check what experiment 4 adds, which the scores cannot see: that it stops when it should, survives a crash and never pays twice.
+"""Check what experiment 5 adds, which the scores cannot see: that it stops when it should, survives a crash and never pays twice.
 
 It uses the real graph and the real database, with made-up answers in place of the model: it is free and calls no model.
 At the end it deletes what it has saved.
 
-Run it from experiments/:  uv run python 4-agent_langgraph_checkpoints/check_durability.py
+Run it from experiments/:  uv run python 5-graph_agent_human_approval/check_durability.py
 """
 
 import os

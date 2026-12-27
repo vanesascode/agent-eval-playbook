@@ -6,7 +6,7 @@
 # Only experiments run with the same dataset are compared. --dataset chooses which one (harder or even-harder);
 # without it, DEFAULT_DATASET in shared/settings.py. It works with --models too.
 #
-# Usage (from experiments/):  uv run python compare_experiments_from_langsmith.py 1-agent_1_tool 2-agent_2_tools
+# Usage (from experiments/):  uv run python compare_experiments_from_langsmith.py 2-agent_basic 3-agent_calculator
 # Each argument is the folder of an experiment, alone or with the model and the effort (it takes the most recent launch
 # and averages its N_TIMES repetitions),
 # or the full name, as in export_rationales_from_langsmith.py.
@@ -273,7 +273,7 @@ if __name__ == "__main__":
         print(f"\nAll the columns, as numbers, saved in {output}")
         raise SystemExit
     if len(names) < 2:
-        raise SystemExit('Pass at least two experiment names, for example: 1-agent_1_tool 2-agent_2_tools, or --models')
+        raise SystemExit('Pass at least two experiment names, for example: 2-agent_basic 3-agent_calculator, or --models')
     table = compare(names)
     print(table.to_string(na_rep="-"))
     print("\n(perfect agent) is what an agent with all the right answers would get on these claims: the target to get close to.")

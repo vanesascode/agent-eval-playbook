@@ -10,7 +10,7 @@ call, and `call_cost` (model.py) adds it up. Reasoning effort: none, low, medium
 
 TINY, N_TIMES and DEFAULT_DATASET are here too. All the experiments read them from this file.
 
-The experiment name is its folder, the model and the effort (for example `2-agent_2_tools-openai-gpt-6-luna-high`), so
+The experiment name is its folder, the model and the effort (for example `3-agent_calculator-openai-gpt-6-luna-high`), so
 you can tell the experiments apart at a glance in LangSmith. LangSmith adds a random suffix at the end.
 """
 
@@ -72,5 +72,5 @@ REASONING_EFFORT = _entry["effort"]
 
 
 def experiment_name(script):
-    """The name of the experiment in LangSmith: the folder of the script (pass `__file__`), then the model and the effort, for example `0-llm_call-openai-gpt-6-luna-none`."""
+    """The name of the experiment in LangSmith: the folder of the script (pass `__file__`), then the model and the effort, for example `1-llm_call-openai-gpt-6-luna-none`."""
     return f"{Path(script).resolve().parent.name}-{MODEL.replace('/', '-')}-{REASONING_EFFORT}"

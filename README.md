@@ -12,11 +12,11 @@ There are five versions of the agent. Each one adds a single thing to a simpler 
 
 | Folder | What it tests |
 | --- | --- |
-| `0-llm_call` | A single question to the model, with no agent and no tools |
-| `1-agent_1_tool` | An agent with a tool to record its decision |
-| `2-agent_2_tools` | The previous one, plus a payout calculator |
-| `3-agent_3_tools_rag` | The previous one, plus a memory where it can look up facts (RAG) |
-| `4-agent_langgraph_checkpoints` | Number 2, without the memory, built with LangGraph: it saves every step and stops if a person has to approve |
+| `1-llm_call` | A single question to the model, with no agent and no tools |
+| `2-agent_basic` | An agent with a tool to record its decision |
+| `3-agent_calculator` | The previous one, plus a payout calculator |
+| `4-agent_calculator_rag` | The previous one, plus a memory where it can look up facts (RAG) |
+| `5-graph_agent_human_approval` | Number 3, without the memory, built with LangGraph: it saves every step and stops if a person has to approve |
 
 **The folder name is the name of the experiment.** It's the one you use in every command, and also the one that appears in LangSmith.
 
@@ -37,7 +37,7 @@ Each run calls a paid model. To spend as little as possible while you try things
 Then run the simplest experiment:
 
 ```
-uv run python 0-llm_call/run_langsmith.py
+uv run python 1-llm_call/run_langsmith.py
 ```
 
 The script uploads the claims to LangSmith, asks the model for a decision on each one and compares it with the handler's. When it finishes, the terminal shows the claims it got wrong and the average scores. The details of each case are saved in LangSmith.
@@ -49,10 +49,10 @@ The other experiments are run the same way, changing the folder.
 There are two sets of 25 claims (*datasets*), `harder` and `even-harder`. If you don't say anything, the one set in `DEFAULT_DATASET`, in `shared/settings.py`, is used. To use another one in a single command, add `--dataset`.
 
 - **`harder`**: its claims can be settled with the policy and what the customer says.
-- **`even-harder`**: it's more difficult. In 19 of its claims a fact is missing, such as what kind of device a "Halden Arc" is or when a storm was announced. It's the right one for experiment 3, the only one that can look those facts up.
+- **`even-harder`**: it's more difficult. In 19 of its claims a fact is missing, such as what kind of device a "Halden Arc" is or when a storm was announced. It's the right one for experiment 4, the only one that can look those facts up.
 
 ```
-uv run python 3-agent_3_tools_rag/run_langsmith.py --dataset even-harder
+uv run python 4-agent_calculator_rag/run_langsmith.py --dataset even-harder
 ```
 
 The option works the same way in every command in this guide.
@@ -62,22 +62,22 @@ The option works the same way in every command in this guide.
 Suppose you want to know whether the payout calculator improves the agent. First run both experiments, without it and with it:
 
 ```
-uv run python 1-agent_1_tool/run_langsmith.py
-uv run python 2-agent_2_tools/run_langsmith.py
+uv run python 2-agent_basic/run_langsmith.py
+uv run python 3-agent_calculator/run_langsmith.py
 ```
 
 Then compare them:
 
 ```
-uv run python compare_experiments_from_langsmith.py 1-agent_1_tool 2-agent_2_tools
+uv run python compare_experiments_from_langsmith.py 2-agent_basic 3-agent_calculator
 ```
 
 You get a table with one row per experiment and one column per score. This is a shortened version, with made-up numbers:
 
 ```
-                 accuracy  cost_of_mistakes  llm_cost
-1-agent_1_tool       0.60            2100.0     0.020
-2-agent_2_tools      0.88             350.0     0.025
+                     accuracy  cost_of_mistakes  llm_cost
+2-agent_basic            0.60            2100.0     0.020
+3-agent_calculator       0.88             350.0     0.025
 ```
 
 Here the calculator would have been worth it: the agent gets more claims right and its mistakes cost much less, in exchange for spending a little more on the model.
@@ -85,14 +85,14 @@ Here the calculator would have been worth it: the agent gets more claims right a
 You can compare more than two experiments at once. For example, the first three:
 
 ```
-uv run python compare_experiments_from_langsmith.py 0-llm_call 1-agent_1_tool 2-agent_2_tools
+uv run python compare_experiments_from_langsmith.py 1-llm_call 2-agent_basic 3-agent_calculator
 ```
 
 Comparing uses the same default dataset as running, the one in `DEFAULT_DATASET`. If you ran the experiments with `--dataset`, use the same option when you compare. And if you ran one with 5 claims and another with 25, only the ones both answered are scored.
 
 ### If you have run the same experiment several times
 
-This is normal: you run `2-agent_2_tools` today, change the model, and run it again tomorrow. LangSmith doesn't delete the earlier result, it keeps both. So when you write `2-agent_2_tools` to compare, which of the two is used?
+This is normal: you run `3-agent_calculator` today, change the model, and run it again tomorrow. LangSmith doesn't delete the earlier result, it keeps both. So when you write `3-agent_calculator` to compare, which of the two is used?
 
 **The most recent one is always used.** If you ran it with several repetitions (`N_TIMES`), they are all averaged. If that's the one you want, you don't need to know anything else and can skip the rest of this section.
 
@@ -105,23 +105,23 @@ uv run python export_rationales_from_langsmith.py
 Imagine you get these three:
 
 ```
-2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a      (Monday)
-2-agent_2_tools-openai-gpt-6-luna-none-71c2e9d4      (Tuesday)
-2-agent_2_tools-meta-muse-ember-high-3fa90c18        (Wednesday)
+3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a      (Monday)
+3-agent_calculator-openai-gpt-6-luna-none-71c2e9d4      (Tuesday)
+3-agent_calculator-meta-muse-ember-high-3fa90c18        (Wednesday)
 ```
 
 The name has the experiment, the model (`openai-gpt-6-luna`), its reasoning effort (`none`) and a random code that makes it unique. The days don't appear in the list: we added them for the example. Depending on what you write, one or another is used:
 
 | You write | Used | Why |
 | --- | --- | --- |
-| `2-agent_2_tools` | Wednesday's | it's the most recent of the three |
-| `2-agent_2_tools-openai-gpt-6-luna-none` | Tuesday's | it's the most recent with that model and that effort |
-| `2-agent_2_tools-openai-gpt-6-luna-none-b0b83a5a` | Monday's | it's the full name, and there is only one like it (if there were more repetitions, they aren't averaged) |
+| `3-agent_calculator` | Wednesday's | it's the most recent of the three |
+| `3-agent_calculator-openai-gpt-6-luna-none` | Tuesday's | it's the most recent with that model and that effort |
+| `3-agent_calculator-openai-gpt-6-luna-none-b0b83a5a` | Monday's | it's the full name, and there is only one like it (if there were more repetitions, they aren't averaged) |
 
 This is also how you compare the same experiment with two different models:
 
 ```
-uv run python compare_experiments_from_langsmith.py 2-agent_2_tools-openai-gpt-6-luna-none 2-agent_2_tools-meta-muse-ember-high
+uv run python compare_experiments_from_langsmith.py 3-agent_calculator-openai-gpt-6-luna-none 3-agent_calculator-meta-muse-ember-high
 ```
 
 ## Understand the scores
@@ -143,7 +143,7 @@ The others help you understand why it fails:
 | `straight_through` | What share of the claims does it decide without using `refer`? |
 | `needs_approval` | What share of the claims does a person have to approve before they are paid? |
 | `unsupervised_mistakes` | How much money would it pay wrong with nobody checking? |
-| `found_fact` | Did it find the fact it needed in its memory? Only appears in experiment 3 with `even-harder`. |
+| `found_fact` | Did it find the fact it needed in its memory? Only appears in experiment 4 with `even-harder`. |
 
 ### What a good score looks like
 
@@ -183,7 +183,7 @@ In a real insurance company, an agent shouldn't pay out a lot of money without a
 | The agent doesn't know what to do (`refer`) | A person decides | The agent |
 | The policy doesn't cover it (`decline`) | It is declined | The agent |
 
-The code applies the rule, not the model, which could forget it. In experiments 0 to 3 nobody is approving anything: they only mark which claims would need it. Number 4 does stop and wait. The agent's answer is still `approve` with its amount, so the other scores don't change.
+The code applies the rule, not the model, which could forget it. In experiments 1 to 4 nobody is approving anything: they only mark which claims would need it. Number 5 does stop and wait. The agent's answer is still `approve` with its amount, so the other scores don't change.
 
 Two scores come from this, and they are best read together. **`unsupervised_mistakes`** is the part of `cost_of_mistakes` that nobody would see in time: the wrong payments of $1,000 or less. **`needs_approval`** is the work that this safety costs. For example, with these mistakes:
 
@@ -204,16 +204,16 @@ The same model can answer differently each time, so don't trust a single run, or
 The scores tell you how much the agent fails, but not why. For that, this command creates a CSV with the handler's decision, the agent's, and the explanation each one gave:
 
 ```
-uv run python export_rationales_from_langsmith.py 2-agent_2_tools
+uv run python export_rationales_from_langsmith.py 3-agent_calculator
 ```
 
 The names work the same way as when you compare, and you can also give several to see them side by side. The file is saved in `experiments/` and its name starts with `rationales_`.
 
-## Look at the memory of experiment 3
+## Look at the memory of experiment 4
 
-The agent in experiment 3 can search a memory with the 33 facts in `data/knowledge.json`. It's in Qdrant, a **vector database**. Next to each text it stores a vector: 384 numbers that represent its meaning. That way the agent can search by meaning and not only by exact words.
+The agent in experiment 4 can search a memory with the 33 facts in `data/knowledge.json`. It's in Qdrant, a **vector database**. Next to each text it stores a vector: 384 numbers that represent its meaning. That way the agent can search by meaning and not only by exact words.
 
-It is created automatically the first time you run the experiment, in half a minute, inside `3-agent_3_tools_rag/qdrant_data`. It runs on your computer and it's free. Don't run this experiment twice at the same time, for example from two terminals, because the database only allows one program to have it open.
+It is created automatically the first time you run the experiment, in half a minute, inside `4-agent_calculator_rag/qdrant_data`. It runs on your computer and it's free. Don't run this experiment twice at the same time, for example from two terminals, because the database only allows one program to have it open.
 
 An SQL viewer isn't much use for reading it, because the text and the vector are stored together in binary format. That's what `show_memory.py` is for: it doesn't call any paid model and it only reads.
 
@@ -222,13 +222,13 @@ To know whether the memory is right, check two things.
 **1. That everything is stored.** This command lists the facts and compares them with the original ones, in `data/knowledge.json`. It has to say `OK` at the end:
 
 ```
-uv run 3-agent_3_tools_rag/show_memory.py
+uv run 4-agent_calculator_rag/show_memory.py
 ```
 
 **2. That searching brings back the right fact.** Write a search and you'll see the 10 most similar facts, the same ones the agent would get:
 
 ```
-uv run 3-agent_3_tools_rag/show_memory.py "storm near Cancun"
+uv run 4-agent_calculator_rag/show_memory.py "storm near Cancun"
 ```
 
 ```
@@ -247,7 +247,7 @@ These two commands go without `python`, unlike the others.
 
 MCP (*Model Context Protocol*) is a standard way of giving tools to an agent. A separate program, the **MCP server**, offers the tools, and the agent uses them without knowing how they work inside. It's like a plug: if both sides follow the standard, they fit.
 
-In this repo only experiment 3 uses it. The other tools, `record_decision` and `calculate_payout`, are Python functions written in `shared/tools.py`. We didn't write the memory search: it comes ready-made in Qdrant's official MCP server.
+In this repo only experiment 4 uses it. The other tools, `record_decision` and `calculate_payout`, are Python functions written in `shared/tools.py`. We didn't write the memory search: it comes ready-made in Qdrant's official MCP server.
 
 ```
 agent  →  qdrant-find("Halden Arc")  →  Qdrant MCP server  →  qdrant_data
@@ -260,9 +260,9 @@ agent  ←  the 10 most similar facts  ←  Qdrant MCP server  ←  qdrant_data
 
 The server also offers `qdrant-store`, for saving facts. It's only used to fill the memory. During the experiment the server starts in read-only mode, a new one for each claim, so the agent can't change the memory.
 
-## The checkpoints of experiment 4
+## The checkpoints of experiment 5
 
-The agent in experiment 4 works with the same calculator as number 2, but it is written as a LangGraph graph: a series of connected steps. After each step it saves its state (a *checkpoint*) in a Postgres database in [Supabase](https://supabase.com), which has a free plan.
+The agent in experiment 5 works with the same calculator as number 3, but it is written as a LangGraph graph: a series of connected steps. After each step it saves its state (a *checkpoint*) in a Postgres database in [Supabase](https://supabase.com), which has a free plan.
 
 ```
 agent ⇄ tools → decide → approves over $1,000? ─ yes → approval (waits for a person) → pay
@@ -284,28 +284,28 @@ The tables are created automatically. A free project pauses after a week without
 ### Run it and compare it
 
 ```
-uv run python 4-agent_langgraph_checkpoints/run_langsmith.py --dataset harder
-uv run python compare_experiments_from_langsmith.py 2-agent_2_tools 4-agent_langgraph_checkpoints --dataset harder
+uv run python 5-graph_agent_human_approval/run_langsmith.py --dataset harder
+uv run python compare_experiments_from_langsmith.py 3-agent_calculator 5-graph_agent_human_approval --dataset harder
 ```
 
 The score is given at `decide`, so a claim counts even if it is left waiting for approval. `harder` is the dataset with the most high payouts: 12 of 25, against 5 in `even-harder`.
 
-**Compare it with number 2, and expect similar scores.** The agent knows the same: saving the steps gives it no new information. If they are similar, that's a good sign: you have added pauses and recovery without making the decisions worse. `speed` includes the time it takes to save to the database.
+**Compare it with number 3, and expect similar scores.** The agent knows the same: saving the steps gives it no new information. If they are similar, that's a good sign: you have added pauses and recovery without making the decisions worse. `speed` includes the time it takes to save to the database.
 
 ### See the claims that are waiting, and approve them
 
 The first command lists the ones that are waiting, the second shows the steps saved for one of them, and the third approves it and pays it.
 
 ```
-uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py
-uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1
-uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"
+uv run python 5-graph_agent_human_approval/show_checkpoints.py
+uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1
+uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"
 ```
 
 Approving and paying are two steps. If the program is cut short right between them, the approval is saved but the claim isn't paid. The list shows it apart, as `NOT PAID`, and it is finished like this, without approving it again:
 
 ```
-uv run python 4-agent_langgraph_checkpoints/show_checkpoints.py CLM-1317-3fa9c2d1 --finish
+uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1 --finish
 ```
 
 None of them calls a model. Each claim has a different code in every run, so that the agent doesn't see what it answered the time before. In LangSmith it is the `thread_id` field of the answer.
@@ -315,7 +315,7 @@ None of them calls a model. Each claim has a different code in every run, so tha
 The scores don't tell you whether the agent stops when it should, or survives a crash. This test does, with made-up answers in place of the model, so it's free:
 
 ```
-uv run python 4-agent_langgraph_checkpoints/check_durability.py
+uv run python 5-graph_agent_human_approval/check_durability.py
 ```
 
 It checks that it only stops over $1,000, that it goes on where it was after the program is killed, that a payment cut short can be finished, and that it never pays twice. Every line has to say `PASS`. It uses your database, and deletes what it saved when it finishes.
@@ -370,7 +370,7 @@ The models are in the `MODELS` list in `shared/settings.py`, each with its reaso
 You can also run an experiment with every model in the list, one after another. This is what costs the most, because it repeats the whole experiment for each one:
 
 ```
-uv run python run_experiment_with_various_models.py 2-agent_2_tools
+uv run python run_experiment_with_various_models.py 3-agent_calculator
 ```
 
 When it finishes, get the table that compares them. It only includes runs made with the value of `TINY` you have set at that moment, so that 5-claim tests aren't mixed with 25-claim runs:
@@ -388,10 +388,10 @@ Give the model and the effort before the command. They have to be in `MODELS`.
 
 ```
 # PowerShell (it stays set until you close the terminal)
-$env:MODEL="meta/muse-ember"; $env:REASONING_EFFORT="high"; uv run python 0-llm_call/run_langsmith.py
+$env:MODEL="meta/muse-ember"; $env:REASONING_EFFORT="high"; uv run python 1-llm_call/run_langsmith.py
 
 # bash
-MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmith.py
+MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmith.py
 ```
 
 </details>
@@ -406,12 +406,12 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 0-llm_call/run_langsmi
 
 - **`data/`** holds the claims, the policies and the handler's answers.
 - **`experiments/`** holds one folder per experiment and the commands to compare them.
-  - Each folder has a short `run_langsmith.py`, with only what makes that experiment different. Folder 3 also has `memory.py`, which prepares the memory, and `show_memory.py`, which shows it. Folder 4 has `graph.py` (the graph), `database.py` (the database), `show_checkpoints.py` and `check_durability.py`.
+  - Each folder has a short `run_langsmith.py`, with only what makes that experiment different. Folder 4 also has `memory.py`, which prepares the memory, and `show_memory.py`, which shows it. Folder 5 has `graph.py` (the graph), `database.py` (the database), `show_checkpoints.py` and `check_durability.py`.
   - `shared/` holds what they all use:
     - `settings.py`: the settings (models, repetitions, number of claims and default dataset). It's the one you'll change the most.
     - `claims.py`: loads the claims of the chosen dataset.
     - `prompts.py` and `tools.py`: the agents' instructions and tools. `payout_calculator.py` has the calculator's rules and the limit above which a person has to approve.
-    - `model.py` and `agent.py`: the call to the model, and running the agent on a claim. `structured_decision.py` asks it for the decision in a fixed format (experiments 0 and 4).
+    - `model.py` and `agent.py`: the call to the model, and running the agent on a claim. `structured_decision.py` asks it for the decision in a fixed format (experiments 1 and 5).
     - `scoring.py` and `reports.py`: the scores and what you see at the end. `score_guide.py` explains each score.
     - `langsmith_run.py`: uploads the claims, runs the experiment and scores it.
 

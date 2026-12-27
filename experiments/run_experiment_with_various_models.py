@@ -2,9 +2,9 @@
 # Each combination is one more experiment in LangSmith (with N_TIMES repetitions), and the table is shown with:
 #   uv run python compare_experiments_from_langsmith.py --models
 #
-# Usage (from experiments/):  uv run python run_experiment_with_various_models.py 0-llm_call
-#                             uv run python run_experiment_with_various_models.py 2-agent_2_tools
-#                             uv run python run_experiment_with_various_models.py 3-agent_3_tools_rag --dataset even-harder
+# Usage (from experiments/):  uv run python run_experiment_with_various_models.py 1-llm_call
+#                             uv run python run_experiment_with_various_models.py 3-agent_calculator
+#                             uv run python run_experiment_with_various_models.py 4-agent_calculator_rag --dataset even-harder
 # The argument is the folder of the experiment. Its run_langsmith.py is run.
 # --dataset chooses the dataset (harder or even-harder); without it, DEFAULT_DATASET in shared/settings.py.
 #
@@ -47,5 +47,5 @@ def run_all(folder):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("Pass the experiment folder, for example: uv run python run_experiment_with_various_models.py 0-llm_call")
+        raise SystemExit("Pass the experiment folder, for example: uv run python run_experiment_with_various_models.py 1-llm_call")
     run_all(sys.argv[1])
