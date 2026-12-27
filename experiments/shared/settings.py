@@ -39,6 +39,10 @@ DEFAULT_DATASET = "harder"
 # Solution: wait between one call and the next so as not to go over this number. 18 and not 20, to leave a margin.
 # None = no limit (try removing it when the account is older or has more credit).
 #
+# Experiment 6 works several claims at once, and with this limit it saves hardly any time: all its agents share the 18 calls. To see
+# the difference, set it to None. OpenRouter's documentation says that paid models have no fixed limit (the 20 are for the free ones),
+# so it may no longer be needed. The replies_429 score tells you: if it is 0 or almost, you can leave it at None.
+#
 # Consequence: each call takes at least ~3.3 s (60 / 18), so running all the models is slower.
 # ---------------------------------------------------------------------------
 MAX_REQUESTS_PER_MINUTE = 18

@@ -7,7 +7,6 @@ Run it from experiments/:  uv run python 5-graph_agent_human_approval/run_langsm
 """
 
 import sys
-import time
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -16,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
 from database import open_database  # noqa: E402
 from graph import build_graph, new_thread_id, show_graph, start  # noqa: E402
 from shared.langsmith_run import run_experiment  # noqa: E402
-from shared.model import build_llm, call_cost, waited_so_far  # noqa: E402
+from shared.model import build_llm, call_cost, measure_calls  # noqa: E402
 from shared.prompts import make_system_prompt  # noqa: E402
 from shared.reports import show_answer  # noqa: E402
 from shared.structured_decision import ask_for_decision  # noqa: E402
@@ -41,17 +40,17 @@ def call_decision(messages, claim_id):
 def decide(graph, claim): # AGENT_ACTION
     """Run the graph on one claim and return the agent's decision. If it is waiting for approval, the decision is already made."""
     thread_id = new_thread_id(claim["claim_id"])
-    # Stopwatch: total seconds minus what the limiter made us wait = model + saving each step in the database (`speed` column).
-    waited, begin = waited_so_far(), time.time()
-    state = start(graph, claim, thread_id)
-    seconds = time.time() - begin - (waited_so_far() - waited)
+    # The stopwatch: model + saving each step in the database, without the wait for our limiter.
+    with measure_calls() as meter:
+        state = start(graph, claim, thread_id)
 
     answer = {
         "decision": state["decision"],
         "payout": state["payout"],
         "rationale": state["rationale"],
         "cost": call_cost(state["messages"]) + state["decision_cost"],
-        "seconds": round(seconds, 2),
+        "seconds": round(meter.seconds, 2),
+        "replies_429": meter.replies_429,
         "format_errors": state["format_errors"],
         "thread_id": thread_id,  # to find this claim in the database from LangSmith
         "waiting_for_approval": "__interrupt__" in state,

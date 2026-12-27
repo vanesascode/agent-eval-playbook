@@ -1,7 +1,7 @@
 """How to read the scores: what each one means, from what to what it can go, and whether higher or lower is better.
 
 compare_experiments_from_langsmith.py prints the whole guide. The report at the end of an experiment only shows the range
-and what is better. The scores themselves are calculated in scoring.py.
+and what is better. The scores themselves are calculated in scoring.py. The ones that an experiment does not have are left out.
 """
 
 from shared.payout_calculator import APPROVAL_LIMIT
@@ -76,16 +76,40 @@ SCORE_GUIDE = {
         "better": "lower",
         "why": "but only between agents that are right about as often: a cheap agent that makes mistakes ends up expensive. It is also a sum.",
     },
+    "seconds_per_claim": {
+        "means": "what one claim takes on average, in seconds, without the wait for our limit of requests per minute.",
+        "range": "0 and up",
+        "better": "lower",
+        "why": "the customer waits less. Working several claims at once does not lower it. If it goes up, something is slowing the agents down.",
+    },
+    "slowest_claim": {
+        "means": "what the slowest claim took, in seconds.",
+        "range": "0 and up",
+        "better": "lower",
+        "why": "a batch can never take less than this, however many agents work at once.",
+    },
+    "seconds_per_run": {
+        "means": "what the whole batch took, in seconds, from the first claim starting to the last one finishing.",
+        "range": "slowest_claim and up",
+        "better": "lower",
+        "why": "it is what several agents at once improve. Only experiment 6 has it. It does include the wait for our limit of requests per minute.",
+    },
+    "replies_429": {
+        "means": "times that OpenRouter answered '429 Too Many Requests' on the claims that were answered in the end.",
+        "range": "0 and up",
+        "better": "lower",
+        "why": "each one is a call that had to wait and be made again. Many of them mean too many agents at once.",
+    },
+    "retried_claims": {
+        "means": "claims that failed and had to be started again from the beginning (RetryPolicy), and were answered in the end.",
+        "range": "0 up to all the claims",
+        "better": "lower",
+        "why": "the calls of the failed attempt are paid for, and they are not in llm_cost. Only experiment 6 has it.",
+    },
 }
 
 # The columns that only the table of --models has.
 MODELS_GUIDE = {
-    "speed": {
-        "means": "seconds for each claim, without the wait for the limit of requests per minute.",
-        "range": "0 and up",
-        "better": "lower",
-        "why": "the customer waits less. It matters less than being right.",
-    },
     "format_errors": {
         "means": "unusable replies (bad JSON...) that had to be asked for again, summed over the repetitions.",
         "range": "0 and up",

@@ -71,6 +71,17 @@ def score_run(runs, examples):
     return {"results": [{"key": name, "score": float(value)} for name, value in scores.items()]}
 
 
+def look_up(answers):
+    """A `decide` that does not work the claim: it returns the answer that the batch already has for it."""
+    def decide(claim):
+        answer = answers[claim["claim_id"]]
+        if "error" in answer:
+            raise RuntimeError(answer["error"])  # LangSmith saves it as a failed claim, as in the other experiments
+        return answer
+
+    return decide
+
+
 def upload_dataset():
     """Upload the claims as a LangSmith dataset. Only the examples that are not in the dataset yet are created."""
     if not client.has_dataset(dataset_name=DATASET):
@@ -107,13 +118,16 @@ async def evaluate_async(decide, options):
     return [row async for row in await client.aevaluate(target, **options)]
 
 
-def run_experiment(decide, script, technique, kind, description, prepare=None): # RUN_EXPERIMENT
+def run_experiment(decide=None, *, script, technique, kind, description, prepare=None, work_batch=None, metadata=None): # RUN_EXPERIMENT
     """Run an experiment N_TIMES over the dataset and show its report.
 
     decide: takes a claim and returns the answer (decision, payout, rationale, cost, seconds). It can be `async`.
     script: `__file__`. The folder it is in gives the experiment its name.
     technique, kind, description: how the experiment is described in LangSmith. kind is "LLM" (one call) or "Agent".
     prepare: an `async` function to run once before the first claim, if the experiment needs it.
+    work_batch: instead of `decide`, for an experiment that works all the claims at once (experiment 6). It takes the list of claims
+        and returns {claim_id: answer}. The answer of a claim that failed is {"error": the reason}.
+    metadata: more details to save with the experiment in LangSmith.
     """
     reject_other_arguments()
     show_claims_to_run()
@@ -131,12 +145,16 @@ def run_experiment(decide, script, technique, kind, description, prepare=None): 
 
         for run in range(1, N_TIMES + 1):
             recorded.clear()
+            if work_batch:
+                # First the whole batch is worked. Then LangSmith goes through the claims one by one, but each answer is already there: it only
+                # scores it, and calls no model. That is why the latency it shows for each row is almost 0: the real times are in our scores.
+                decide = look_up(work_batch([example.inputs["claim"] for example in examples]))
             options = {
                 "data": examples,
                 "evaluators": [score_claim],
                 "summary_evaluators": [score_run],
                 "experiment_prefix": name,
-                "metadata": {"model": MODEL, "reasoning": REASONING_EFFORT, "technique": technique, "kind": kind, "tiny": TINY, "batch": batch},
+                "metadata": {"model": MODEL, "reasoning": REASONING_EFFORT, "technique": technique, "kind": kind, "tiny": TINY, "batch": batch, **(metadata or {})},
                 "description": description,
                 "max_concurrency": 1,  # one claim at a time: `recorded` is shared state
             }

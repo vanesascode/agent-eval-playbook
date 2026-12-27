@@ -13,7 +13,7 @@
 #
 # Usage with --models:     uv run python compare_experiments_from_langsmith.py --models
 # One row for each combination of experiment, model and reasoning. It prints two tables in the terminal (accuracy, cost_of_mistakes
-# and speed with one column for each repetition and one for the average; then decision_acc and recall the same way, and the other scores) and
+# and seconds_per_claim with one column for each repetition and one for the average; then decision_acc and recall the same way, and the other scores) and
 # saves models_table_<dataset>.csv, in this folder, with all the columns as numbers.
 # technique is LLM (a single call to the model) or Agent (a model with tools in a loop); experiment is the folder of the experiment.
 # It reads the metadata that each experiment saves when it is launched (model, reasoning, technique, tiny, batch), takes the latest
@@ -38,6 +38,9 @@ from shared.claims import DATASET_KEY, claims, expected_output, is_tiny
 from shared.score_guide import MODELS_GUIDE, SCORE_GUIDE, guide_text
 from shared.scoring import perfect_scores, run_scores, score_table
 from shared.settings import MODELS, TINY
+
+# Scores of --models that not every experiment has. seconds_per_claim is not here: it has its own columns, one for each repetition.
+TIME_AND_RETRIES = ["slowest_claim", "seconds_per_run", "replies_429", "retried_claims"]
 
 
 def answers_line(run_name, claims_run, errors):
@@ -126,7 +129,7 @@ def launch_numbers(projects, runs_by_project, examples_by_id, expected_by_claim)
             "handler_approvals": int(approvals.sum()),
             "approvals_found": int((approvals & (table["agent"] == "approve")).sum()),
             "mistakes": float(table["mistake_cost"].sum()),
-            "speed": sum(seconds) / len(seconds) if seconds else None,
+            "seconds_per_claim": sum(seconds) / len(seconds) if seconds else None,
             "format_errors": sum(answer.get("format_errors", 0) for answer in answers.values() if "error" not in answer),  # unusable replies that had to be asked for again
             "scores": run_scores(table),
         })
@@ -136,7 +139,7 @@ def launch_numbers(projects, runs_by_project, examples_by_id, expected_by_claim)
 def models_tables():
     """The comparison of models. Returns (table 1, table 2, table for the CSV): one row per experiment + model + reasoning, from its latest launch.
 
-    Table 1: accuracy, cost_of_mistakes and speed, one column for each repetition (N_TIMES) and one for the average.
+    Table 1: accuracy, cost_of_mistakes and seconds_per_claim, one column for each repetition (N_TIMES) and one for the average.
     Table 2: decision accuracy and recall, the same way, then the metrics that are only an average.
     The CSV has all the columns, as numbers: Excel would take "8/14" for a date.
     """
@@ -204,7 +207,7 @@ def models_tables():
             row1[f"accuracy_run{i + 1}"] = right_counts[i] if i < len(repetitions) else "-"
         row1["accuracy_avg"] = f"{sum(column('right')) / len(repetitions):.1f}/{avg_claims:.0f}"
         per_run(row1, "mistakes", column("mistakes"), lambda v: f"${v:,.0f}", lambda v: f"${v:,.0f}")
-        per_run(row1, "speed", column("speed"), lambda v: f"{v:.1f}s", lambda v: f"{v:.1f}s")
+        per_run(row1, "seconds_per_claim", column("seconds_per_claim"), lambda v: f"{v:.1f}s", lambda v: f"{v:.1f}s")
         first.append(row1)
 
         row2 = dict(ident)
@@ -222,6 +225,7 @@ def models_tables():
             "straight_through": round(mean["straight_through"], 3),
             "found_fact": round(mean["found_fact"], 3) if "found_fact" in mean else "-",
             "llm_cost": round(mean["llm_cost"], 4),
+            **{name: round(mean[name], 1) if name in mean else "-" for name in TIME_AND_RETRIES},
             "format_errors": sum(column("format_errors")),
             "failed": failed,
         })
@@ -229,7 +233,7 @@ def models_tables():
 
         # CSV: the same columns, as numbers. claims and handler_approvals are the denominators of the counts.
         row3 = {**ident, "technique": kind, "experiment": experiment, "claims": round(avg_claims, 1), "handler_approvals": round(avg_approvals, 1)}
-        for name, key, ndigits in [("accuracy", "right", 1), ("mistakes", "mistakes", 0), ("speed", "speed", 1), ("decision_acc", "decisions_right", 1), ("recall", "approvals_found", 1)]:
+        for name, key, ndigits in [("accuracy", "right", 1), ("mistakes", "mistakes", 0), ("seconds_per_claim", "seconds_per_claim", 1), ("decision_acc", "decisions_right", 1), ("recall", "approvals_found", 1)]:
             values = column(key)
             for i in range(n_runs):
                 row3[f"{name}_run{i + 1}"] = round(values[i], ndigits) if i < len(values) and values[i] is not None else None
@@ -243,6 +247,7 @@ def models_tables():
             "straight_through": round(mean["straight_through"], 3),
             "found_fact": round(mean["found_fact"], 3) if "found_fact" in mean else None,
             "llm_cost": round(mean["llm_cost"], 4),
+            **{name: round(mean[name], 1) if name in mean else None for name in TIME_AND_RETRIES},
             "format_errors": sum(column("format_errors")),
             "runs": len(repetitions),
             "failed": failed,
@@ -257,7 +262,7 @@ if __name__ == "__main__":
     if names == ["--models"]:
         first, second, csv = models_tables()
         print(f"Only launches with TINY = {TINY}, the value in shared/settings.py.")
-        print("Latest launch of each combination, one column for each repetition and one for the average (avg). speed is seconds a claim; llm_cost is what the whole queue costs once.\n")
+        print("Latest launch of each combination, one column for each repetition and one for the average (avg). llm_cost is what the whole queue costs once.\n")
         print(first.to_string())
         print("\ndecision_acc: decisions right (out of the claims). recall: the handler's approvals the model also approved (out of the handler's approvals).")
         print("mistakes is cost_of_mistakes, and decision_acc is decision_accuracy. A - means that the score does not apply.\n")

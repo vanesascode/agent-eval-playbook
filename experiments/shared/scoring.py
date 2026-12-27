@@ -131,6 +131,7 @@ def score_table(pairs):
     """
     rows = []
     for claim_id, answer, expected in pairs:
+        attempts = answer.get("attempts")
         rows.append({
             "claim_id": claim_id,
             "handler": expected["decision"],
@@ -144,10 +145,16 @@ def score_table(pairs):
             "found_fact": found_fact(answer, expected),
             "llm_cost": answer["cost"],
             "rationale": answer["rationale"],
+            "seconds": answer.get("seconds"),
+            "replies_429": answer.get("replies_429"),
+            # Only experiment 6 saves its attempts: when each one started and finished. The others work one claim at a time.
+            "tries": len(attempts) if attempts else None,
+            "started": pd.Timestamp(attempts[0]["started"]) if attempts else None,
+            "finished": pd.Timestamp(attempts[-1]["finished"]) if attempts else None,
         })
     return pd.DataFrame(rows).sort_values("claim_id")
 
-# takes the table of one run (one row per claim) and sums it up in a dictionary with 10 scores (11 if the agent has a memory). It is the summary sent to LangSmith as the scores of the run, and the one average_scores averages when you repeat the experiment
+# takes the table of one run (one row per claim) and sums it up in a dictionary with 10 scores, plus the ones that only some runs have (found_fact, and the ones of time and retries). It is the summary sent to LangSmith as the scores of the run, and the one average_scores averages when you repeat the experiment
 def run_scores(table):
     """The scores for a whole run."""
     # - agent_approvals: the claims the agent approved.
@@ -170,6 +177,20 @@ def run_scores(table):
     found = table["found_fact"].dropna()
     if len(found):  # no claim of the "harder" dataset needs a fact, so there the score does not exist
         scores["found_fact"] = found.astype(float).mean()
+
+    def known(column):  # whether every claim has that number. The perfect agent does not: being right has no known time
+        return table[column].notna().all()
+
+    if known("seconds"):
+        scores["seconds_per_claim"] = table["seconds"].mean()  # what ONE claim takes, on average. Working several at once does not change it
+        scores["slowest_claim"] = table["seconds"].max()
+    if known("started"):
+        # What the WHOLE batch takes, from the start of the first claim to the end of the last. This is what goes down with several at once.
+        scores["seconds_per_run"] = (table["finished"].max() - table["started"].min()).total_seconds()
+    if known("replies_429"):
+        scores["replies_429"] = table["replies_429"].sum()
+    if known("tries"):
+        scores["retried_claims"] = (table["tries"] > 1).sum()  # claims that RetryPolicy had to start again
     return scores
 
 

@@ -6,7 +6,6 @@ Run it from experiments/:  uv run python 4-agent_calculator_rag/run_langsmith.py
 """
 
 import sys
-import time
 from pathlib import Path
 
 from langchain.agents import create_agent
@@ -18,7 +17,7 @@ from memory import facts_found, open_memory, prepare_memory
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
 from shared.agent import build_answer  # noqa: E402
 from shared.langsmith_run import run_experiment  # noqa: E402
-from shared.model import build_llm, waited_so_far  # noqa: E402
+from shared.model import build_llm, measure_calls  # noqa: E402
 from shared.prompts import PAYOUT_TOOL_LINE, RECORD_LINE, make_system_prompt, make_user_prompt  # noqa: E402
 from shared.tools import calculate_payout, record_decision  # noqa: E402
 
@@ -44,19 +43,17 @@ async def decide(claim): # AGENT_ACTION
     async with open_memory() as session:
         # handle_tool_errors=False: a search that fails raises an error, which is what makes ToolRetryMiddleware try again.
         agent = build_agent(await load_mcp_tools(session, handle_tool_errors=False))
-        # Stopwatch: it starts with the server already running. We note the time and how long the limiter has made us wait so far.
-        waited, start = waited_so_far(), time.time()
         try:
-            result = await agent.ainvoke({"messages": [{"role": "user", "content": make_user_prompt(claim)}]})
+            # The stopwatch: model + searches, without the wait for our limiter. It starts with the server already running.
+            with measure_calls() as meter:
+                result = await agent.ainvoke({"messages": [{"role": "user", "content": make_user_prompt(claim)}]})
         except Exception as error:
             # It is raised outside the `async with`: inside, the MCP session wraps it in an "unhandled errors in a TaskGroup"
             # and the reason (for example, a 429) would not be seen in LangSmith.
             failure = error
-        # Total seconds minus what the limiter made us wait = model + searches (`speed` column).
-        seconds = time.time() - start - (waited_so_far() - waited)
     if failure:
         raise failure
-    return {**build_answer(claim, result["messages"], seconds), "retrieved": facts_found(result["messages"])}
+    return {**build_answer(claim, result["messages"], meter), "retrieved": facts_found(result["messages"])}
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""What is shown on the screen: the confusion matrix and the report at the end of an experiment."""
+"""What is shown on the screen: the confusion matrix, the timeline of a batch and the report at the end of an experiment."""
 
 import os
 
@@ -22,6 +22,68 @@ def show_confusion_matrix(table, title):
         return
     matrix = pd.crosstab(table["handler"], table["agent"]).reindex(index=DECISIONS, columns=DECISIONS, fill_value=0)
     fig = px.imshow(matrix, text_auto=True, color_continuous_scale="Blues", labels={"x": "Agent", "y": "Handler", "color": "Claims"}, title=title)
+    fig.show()
+
+
+# How each attempt ended -> its colour. The words are in the legend and the seconds on each bar, so it can be read without the colours.
+ATTEMPT_COLORS = {"answered": "#0aac23", "failed, tried again": "#fbb315", "failed for good": "#dc3c3d"}
+
+
+def timeline_rows(answers):
+    """One row for each attempt at a claim, from the answers of a batch: {claim_id: answer}."""
+    rows = []
+    for claim_id, answer in answers.items():
+        for number, attempt in enumerate(answer["attempts"], start=1):
+            is_last = number == len(answer["attempts"])
+            started, finished = pd.Timestamp(attempt["started"]), pd.Timestamp(attempt["finished"])
+            rows.append({
+                "claim_id": claim_id,
+                "attempt": number,
+                "started": started,
+                "finished": finished,
+                "seconds": round((finished - started).total_seconds(), 1),
+                "outcome": "answered" if not attempt["error"] else "failed for good" if is_last else "failed, tried again",
+                "replies_429": attempt["replies_429"],
+                "error": attempt["error"][:150],
+            })
+    return pd.DataFrame(rows)
+
+
+def most_at_once(rows):
+    """The most attempts that were running at the same moment."""
+    # +1 when one starts and -1 when it finishes, in order of time. If two are at the same instant, the end goes first.
+    moments = sorted([(time, 1) for time in rows["started"]] + [(time, -1) for time in rows["finished"]])
+    running = most = 0
+    for _, change in moments:
+        running += change
+        most = max(most, running)
+    return most
+
+
+def show_timeline(answers, title):
+    """Draw each claim as a bar, from when it started to when it finished. A claim that was tried again has one bar for each attempt."""
+    if os.getenv("NO_PLOTS"):
+        return
+    rows = timeline_rows(answers)
+    total = (rows["finished"].max() - rows["started"].min()).total_seconds()
+    fig = px.timeline(
+        rows,
+        x_start="started",
+        x_end="finished",
+        y="claim_id",
+        color="outcome",
+        color_discrete_map=ATTEMPT_COLORS,
+        text=rows["seconds"].map("{:.1f} s".format),
+        hover_data=["attempt", "seconds", "replies_429", "error"],
+        title=f"{title}<br><sup>{len(answers)} claims in {total:.0f} seconds, {most_at_once(rows)} at once at most. Each bar is a claim: where it starts, where it ends and how long it took</sup>",
+        labels={"claim_id": "", "outcome": "", "started": "Started", "finished": "Finished", "seconds": "Seconds", "attempt": "Attempt", "replies_429": "429 replies", "error": "Error"},
+        template="plotly_white",
+        height=max(400, 160 + 26 * len(answers)),
+    )
+    fig.update_yaxes(categoryorder="array", categoryarray=list(answers)[::-1])  # the first claim at the top
+    fig.update_xaxes(title="Time of day", tickformat="%H:%M:%S")
+    fig.update_traces(textposition="outside", cliponaxis=False, textfont_color="#0b0b0b")
+    fig.update_layout(bargap=0.3, legend={"orientation": "h", "y": 1.0, "yanchor": "bottom", "x": 1, "xanchor": "right"}, showlegend=True)
     fig.show()
 
 

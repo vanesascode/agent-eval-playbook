@@ -8,7 +8,7 @@ Este repo es un ejemplo completo de cómo hacerlo. El caso es una aseguradora de
 
 ## Los experimentos
 
-Hay cinco versiones del agente. Cada una añade una sola cosa a otra más sencilla, y así se puede ver qué aporta cada pieza.
+Hay seis versiones del agente. Cada una añade una sola cosa a otra más sencilla, y así se puede ver qué aporta cada pieza.
 
 | Carpeta | Qué prueba |
 | --- | --- |
@@ -17,8 +17,19 @@ Hay cinco versiones del agente. Cada una añade una sola cosa a otra más sencil
 | `3-agent_calculator` | El anterior, más una calculadora de pagos |
 | `4-agent_calculator_rag` | El anterior, más una memoria donde buscar datos (RAG) |
 | `5-graph_agent_human_approval` | El 3, sin la memoria, hecho con LangGraph: guarda cada paso y se para si hace falta una firma |
+| `6-graph_parallel_agents` | El 3, trabajando varios claims a la vez |
 
 **El nombre de la carpeta es el nombre del experimento.** Es el que usas en todos los comandos, y también el que aparece en LangSmith.
+
+La primera palabra del nombre dice cómo está construido:
+
+- **`llm`**: una llamada al modelo.
+- **`agent`**: un agente ya hecho, con `create_agent` de LangChain. Le damos el modelo, las herramientas y las instrucciones, y él se organiza.
+- **`graph`**: los pasos los definimos nosotros, con LangGraph, en un fichero `graph.py`.
+
+`create_agent` también crea por dentro un grafo de LangGraph (el modelo y las herramientas, en bucle). La diferencia es quién lo define.
+
+Los tres últimos tienen su propia guía, dentro de su carpeta: [4: la memoria](experiments/4-agent_calculator_rag/README_ES.md), [5: la firma de una persona](experiments/5-graph_agent_human_approval/README_ES.md) y [6: varios agentes a la vez](experiments/6-graph_parallel_agents/README_ES.md).
 
 ## Preparar el repo
 
@@ -144,6 +155,11 @@ Las demás ayudan a entender por qué falla:
 | `needs_approval` | ¿Qué parte de los claims tiene que firmar una persona antes de pagar? |
 | `unsupervised_mistakes` | ¿Cuánto dinero pagaría mal sin que nadie lo revise? |
 | `found_fact` | ¿Encontró en su memoria el dato que necesitaba? Solo sale en el experimento 4 con `even-harder`. |
+| `seconds_per_claim` | ¿Cuánto tarda un claim, de media? |
+| `slowest_claim` | ¿Cuánto tarda el claim más lento? |
+| `seconds_per_run` | ¿Cuánto tarda el lote entero? Solo en el experimento 6, que trabaja varios a la vez. |
+| `replies_429` | ¿Cuántas veces respondió OpenRouter «demasiadas peticiones»? |
+| `retried_claims` | ¿Cuántos claims hubo que volver a empezar desde el principio? Solo en el experimento 6. |
 
 ### Qué nota es buena
 
@@ -160,8 +176,15 @@ Las demás ayudan a entender por qué falla:
 | `straight_through` | 0 a 1 | Cerca del agente perfecto | Más baja, pasa trabajo que podía hacer. Más alta, decide claims que debía pasar a una persona. |
 | `found_fact` | 0 a 1 | Alta | Sin el dato, el agente solo puede adivinar. |
 | `llm_cost` | 0 $ en adelante | Baja | Solo entre agentes que aciertan parecido: uno barato que se equivoca sale caro. |
+| `seconds_per_claim` | 0 en adelante | Baja | El cliente espera menos. Trabajar varios claims a la vez no la baja. |
+| `slowest_claim` | 0 en adelante | Baja | Un lote nunca puede tardar menos que esto. |
+| `seconds_per_run` | `slowest_claim` en adelante | Baja | Es lo que baja al trabajar varios claims a la vez. |
+| `replies_429` | 0 en adelante | Baja | Cada una es una llamada que hubo que repetir. Muchas indican demasiados agentes a la vez. |
+| `retried_claims` | 0 en adelante | Baja | Las llamadas del intento fallido se pagan, y `llm_cost` no las incluye. |
 
-`cost_of_mistakes`, `unsupervised_mistakes` y `llm_cost` son sumas: compara solo lanzamientos con el mismo número de claims.
+Los tiempos no incluyen la espera por nuestro propio límite de peticiones por minuto, salvo `seconds_per_run`.
+
+`cost_of_mistakes`, `unsupervised_mistakes`, `llm_cost`, `seconds_per_run`, `replies_429` y `retried_claims` son del lanzamiento entero: compara solo lanzamientos con el mismo número de claims.
 
 **El agente perfecto** es el que acertaría todo. Sirve de meta para las dos notas en las que lo ideal no es ni el máximo ni el mínimo. Con los 25 claims sacaría:
 
@@ -183,7 +206,7 @@ En una aseguradora real, un agente no debería pagar mucho dinero sin que nadie 
 | El agente no sabe qué hacer (`refer`) | Una persona lo decide | El agente |
 | El seguro no lo cubre (`decline`) | Se rechaza | El agente |
 
-La regla la aplica el código y no el modelo, que podría olvidarla. En los experimentos 1 a 4 no hay nadie firmando: solo marcan qué claims lo necesitarían. El 5 sí se para y espera. La respuesta del agente sigue siendo `approve` con su importe, así que las demás notas no cambian.
+La regla la aplica el código y no el modelo, que podría olvidarla. Solo el experimento 5 se para de verdad y espera a alguien. En los demás no hay nadie firmando: solo marcan qué claims lo necesitarían. La respuesta del agente sigue siendo `approve` con su importe, así que las demás notas no cambian.
 
 De ahí salen dos notas que conviene leer juntas. **`unsupervised_mistakes`** es la parte de `cost_of_mistakes` que nadie vería a tiempo: los pagos equivocados de 1.000 $ o menos. **`needs_approval`** es el trabajo que cuesta esa seguridad. Por ejemplo, con estos errores:
 
@@ -194,6 +217,22 @@ De ahí salen dos notas que conviene leer juntas. **`unsupervised_mistakes`** es
 | Usa `refer` en un caso que estaba claro | 50 $ | 0 $, no se paga nada |
 
 Suponemos que quien firma se da cuenta del error, y en la vida real no siempre pasa. El límite es `APPROVAL_LIMIT`, en `shared/payout_calculator.py`.
+
+### Apuntar una nota a mano: `create_feedback`
+
+Aquí no hace falta: `evaluate`, de LangSmith, lanza los claims y guarda las notas que devuelven `score_claim` y `score_run` (están en `shared/langsmith_run.py`). Pero también se puede apuntar una nota a mano en algo que ya está en LangSmith:
+
+```python
+from langsmith import Client
+
+Client().create_feedback(run_id, key="customer_thumbs_up", score=1, comment="Resuelto con un solo mensaje")
+```
+
+`run_id` es el identificador de la ejecución en LangSmith. Sirve para lo que solo se sabe más tarde, fuera de una evaluación:
+
+- **Lo que opina el cliente:** el 👍 o 👎 que da a una respuesta.
+- **Lo que decide quien firma:** en el experimento 5, si aprobó el pago tal cual o tuvo que corregirlo. Eso mide cuánto acierta el agente en claims reales, donde no hay una respuesta correcta con la que comparar.
+- **Lo que se descubre semanas después:** por ejemplo, un cliente reclama y resulta que el agente se había equivocado.
 
 ### Cuántas veces lanzarlo
 
@@ -208,160 +247,6 @@ uv run python export_rationales_from_langsmith.py 3-agent_calculator
 ```
 
 Los nombres funcionan igual que al comparar, y también puedes poner varios para verlos lado a lado. El fichero se guarda en `experiments/` y su nombre empieza por `rationales_`.
-
-## Mirar la memoria del experimento 4
-
-El agente del experimento 4 puede buscar en una memoria con los 33 datos de `data/knowledge.json`. Está en Qdrant, una **base de datos vectorial**. Junto a cada texto guarda un vector: 384 números que representan su significado. Así el agente puede buscar por significado y no solo por palabras exactas.
-
-Se crea sola la primera vez que lanzas el experimento, en medio minuto, dentro de `4-agent_calculator_rag/qdrant_data`. Funciona en tu ordenador y es gratis. No lances este experimento dos veces a la vez, por ejemplo desde dos terminales, porque la base de datos solo admite un programa abierto.
-
-Un visor de SQL no sirve de mucho para leerla, porque el texto y el vector van juntos en formato binario. Para eso está `show_memory.py`, que no llama a ningún modelo de pago y solo lee.
-
-Para saber si la memoria está bien, comprueba dos cosas.
-
-**1. Que esté todo guardado.** Este comando lista los datos y los compara con los originales, los de `data/knowledge.json`. Al final tiene que poner `OK`:
-
-```
-uv run 4-agent_calculator_rag/show_memory.py
-```
-
-**2. Que al buscar salga lo correcto.** Escribe una búsqueda y verás los 10 datos más parecidos, los mismos que recibiría el agente:
-
-```
-uv run 4-agent_calculator_rag/show_memory.py "storm near Cancun"
-```
-
-```
-0.60  National Hurricane Center, August 18, 2026: Tropical Storm Tobias has formed in the western Caribbean...
-0.38  National Hurricane Center, June 30, 2026: Tropical Storm Nadia has formed in the southern Gulf of Mexico...
-0.36  National Hurricane Center, July 9, 2026: Tropical Storm Marisol has formed east of the Leeward Islands...
-```
-
-El número es el parecido: cuanto más alto, más cerca en significado. Aquí el dato correcto sale primero y con ventaja. Los datos están en inglés, así que busca en inglés.
-
-Estos dos comandos van sin `python`, a diferencia de los demás.
-
-**Una memoria correcta no basta: el agente también tiene que buscar bien.** Si busca «Halden Arc», el dato de ese aparato sale el primero. Si busca con una descripción vaga, puede quedar fuera de los 10. Eso es lo que mide `found_fact`. Si te sale baja, abre el claim en LangSmith, mira qué texto usó el agente en `qdrant-find` y pruébalo aquí.
-
-### Cómo se conecta el agente a la memoria: MCP
-
-MCP (*Model Context Protocol*) es una forma estándar de dar herramientas a un agente. Un programa aparte, el **servidor MCP**, ofrece las herramientas, y el agente las usa sin saber cómo están hechas por dentro. Es como un enchufe: si los dos lados siguen el estándar, encajan.
-
-En este repo solo se usa en el experimento 4. Las otras herramientas, `record_decision` y `calculate_payout`, son funciones de Python escritas en `shared/tools.py`. La búsqueda en la memoria no la hemos programado: viene hecha en el servidor MCP oficial de Qdrant.
-
-```
-agente  →  qdrant-find("Halden Arc")  →  servidor MCP de Qdrant  →  qdrant_data
-agente  ←  los 10 datos más parecidos  ←  servidor MCP de Qdrant  ←  qdrant_data
-```
-
-1. **Arrancar el servidor.** `memory.py` lo pone en marcha en tu ordenador con `uvx`, que lo descarga la primera vez. No hay que instalar ni contratar nada.
-2. **Obtener las herramientas.** `load_mcp_tools` le pregunta al servidor qué ofrece y lo convierte en herramientas normales para el agente.
-3. **Usarlas.** El agente decide cuándo llamar a `qdrant-find` y qué buscar, igual que decide cuándo usar la calculadora.
-
-El servidor ofrece también `qdrant-store`, para guardar datos. Solo se usa al llenar la memoria. Durante el experimento se arranca en modo de solo lectura, uno nuevo para cada claim, y así el agente no puede cambiar la memoria.
-
-## Los checkpoints del experimento 5
-
-El agente del experimento 5 trabaja con la misma calculadora que el 3, pero escrito como un grafo de LangGraph: una serie de pasos conectados. Después de cada paso guarda su estado (un *checkpoint*) en una base de datos Postgres de [Supabase](https://supabase.com), que tiene un plan gratuito.
-
-```
-agent ⇄ tools → decide → ¿aprueba más de 1.000 $? ─ sí → approval (espera a una persona) → pay
-                                                  └ no → pay
-```
-
-Si es `refer` o `decline`, termina después de `decide`, sin pagar nada. Los pagos no son reales: cada uno es solo una fila en una tabla.
-
-Esto aporta dos cosas que los demás no tienen. **Se para de verdad** cuando hace falta una firma, y puede esperar horas o días. Y **si el programa se corta**, continúa desde el último paso guardado.
-
-### Prepararlo
-
-1. Crea un proyecto en Supabase, con una contraseña de solo letras y números. También sirve uno que ya tengas: todo se guarda en un esquema propio, `agent_evals`.
-2. Pulsa **Connect**, luego **Direct**, y elige **Session pooler**. Copia la dirección y pon tu contraseña donde dice `[YOUR-PASSWORD]`.
-3. Pégala en tu `.env`, en `DATABASE_URL`.
-
-Las tablas se crean solas. Un proyecto gratuito se pausa tras una semana sin uso; si no conecta, míralo en Supabase.
-
-### Lanzarlo y compararlo
-
-```
-uv run python 5-graph_agent_human_approval/run_langsmith.py --dataset harder
-uv run python compare_experiments_from_langsmith.py 3-agent_calculator 5-graph_agent_human_approval --dataset harder
-```
-
-La nota se pone en `decide`, así que un claim puntúa aunque se quede esperando la firma. `harder` es el dataset con más pagos altos: 12 de 25, frente a 5 en `even-harder`.
-
-**Compáralo con el 3, y espera notas parecidas.** El agente sabe lo mismo: guardar los pasos no le da información nueva. Si salen parecidas, es buena señal: has añadido pausas y recuperación sin empeorar las decisiones. `speed` incluye el tiempo de guardar en la base de datos.
-
-### Ver los claims que esperan y aprobarlos
-
-El primer comando lista los que esperan, el segundo enseña los pasos guardados de uno, y el tercero lo aprueba y lo paga.
-
-```
-uv run python 5-graph_agent_human_approval/show_checkpoints.py
-uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1
-uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1 --approve "Dana"
-```
-
-Firmar y pagar son dos pasos. Si el programa se corta justo entre los dos, la firma queda guardada pero el claim no se paga. La lista lo enseña aparte, como `NOT PAID`, y se termina así, sin volver a firmar:
-
-```
-uv run python 5-graph_agent_human_approval/show_checkpoints.py CLM-1317-3fa9c2d1 --finish
-```
-
-Ninguno llama a un modelo. Cada claim lleva un código distinto en cada lanzamiento, para que el agente no vea lo que respondió la vez anterior. En LangSmith es el campo `thread_id` de la respuesta.
-
-### Comprobar que aguanta
-
-Las notas no dicen si el agente se para cuando debe o si sobrevive a un corte. Eso lo mira esta prueba, con respuestas inventadas en lugar del modelo, así que es gratis:
-
-```
-uv run python 5-graph_agent_human_approval/check_durability.py
-```
-
-Comprueba que se para solo por encima de 1.000 $, que sigue donde estaba después de cortar el programa a la fuerza, que un pago cortado se puede terminar y que nunca paga dos veces. Todas las líneas tienen que poner `PASS`. Usa tu base de datos y al terminar borra lo que ha guardado.
-
-### Si lo llevas a producción: una tabla propia para las ejecuciones
-
-En `agent_evals` hay cinco tablas. `payments` es nuestra, y las otras cuatro (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes` y `checkpoint_migrations`) las crea LangGraph. Los datos de un claim se relacionan por su `thread_id`, pero ninguna tabla tiene una sola fila por ejecución, y no hay claves foráneas. La base de datos no impediría, por ejemplo, un pago de una ejecución que no existe.
-
-Para este repo es suficiente. En producción, crea una tabla propia, por ejemplo `claim_runs`, con una fila por ejecución, y haz que `payments` apunte a ella con una clave foránea:
-
-```
-claim_runs (thread_id, claim_id, status, created_at, decided_at, approved_at, approved_by, updated_at)
-    ↑
-payments (thread_id → claim_runs, amount, paid_at)
-```
-
-Así solo se puede pagar una ejecución que existe, y saber qué claims esperan una firma es una consulta sencilla a tu tabla, sin depender de cómo guarda LangGraph sus datos por dentro. No cambies las tablas de LangGraph: una actualización de la librería podría fallar.
-
-**Guarda también las fechas en tu tabla.** En las de LangGraph cuesta encontrarlas: `checkpoints` la tiene dentro de un JSON, y `checkpoint_writes` y `checkpoint_blobs` no tienen ninguna.
-
-| Columna | Para qué sirve |
-| --- | --- |
-| `created_at` | Cuándo entró el claim |
-| `decided_at` | Cuándo decidió el agente |
-| `approved_at` y `approved_by` | Cuándo se firmó y quién |
-| `updated_at` | El último cambio |
-| `paid_at` (en `payments`) | Cuándo se pagó |
-
-Con ellas puedes responder a lo que importa al negocio: cuánto espera un cliente a que alguien firme, o qué claims llevan más de 24 horas parados. Dos consejos:
-
-- **Usa `TIMESTAMPTZ`, no `TIMESTAMP`.** Guarda el instante exacto, sin líos entre la hora local y UTC.
-- **Deja que la hora de creación la ponga la base de datos**, con `DEFAULT now()`, como ya hace `paid_at` en este repo.
-
-Mientras tanto, esta consulta saca la fecha de cada punto de guardado. Se lanza en el SQL Editor de Supabase y solo lee:
-
-```sql
-SELECT thread_id,
-       metadata->>'step' AS step,
-       (checkpoint->>'ts')::timestamptz AS saved_at
-FROM agent_evals.checkpoints
-ORDER BY saved_at;
-```
-
-No la uses para saber cuándo se escribió algo en `checkpoint_writes`: esas filas cuelgan de un punto de guardado anterior. Una firma, por ejemplo, saldría con la hora en que empezó la espera.
-
-**Decide cuánto tiempo guardas los datos.** LangGraph añade filas y no borra las antiguas. Es útil como historial, pero las tablas crecen con cada ejecución.
 
 ## Probar otros modelos
 
@@ -379,7 +264,7 @@ Cuando termine, saca la tabla que los compara. Solo incluye los lanzamientos hec
 uv run python compare_experiments_from_langsmith.py --models
 ```
 
-Esta tabla añade tres columnas: `speed` (segundos por claim), `format_errors` (respuestas con un formato inservible que hubo que volver a pedir) y `failed` (claims que se quedaron sin respuesta). También se guarda en un CSV, `models_table_<dataset>.csv`.
+Esta tabla añade dos columnas: `format_errors` (respuestas con un formato inservible que hubo que volver a pedir) y `failed` (claims que se quedaron sin respuesta). También se guarda en un CSV, `models_table_<dataset>.csv`.
 
 <details>
 <summary>Lanzar una sola vez con un modelo que no es el primero</summary>
@@ -398,7 +283,7 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmi
 
 ## Si algo falla
 
-- **Error `429`**: OpenRouter limita las cuentas nuevas a 20 peticiones por minuto. El repo ya espera entre llamadas para no llegar; si aun así te pasa, baja `MAX_REQUESTS_PER_MINUTE` en `shared/settings.py`.
+- **Error `429`**: OpenRouter está recibiendo demasiadas peticiones tuyas. El repo espera entre llamadas para no hacer más de `MAX_REQUESTS_PER_MINUTE`, en `shared/settings.py`; si aun así te pasa, bájalo. En el experimento 6 también puedes bajar `MAX_CONCURRENCY`.
 - **No se puede escribir el CSV**: ciérralo en Excel y repite el comando.
 - **«No experiment starting with...»**: ese experimento no se ha lanzado todavía con ese dataset, o falta `--dataset` en el comando.
 
@@ -406,7 +291,7 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmi
 
 - **`data/`** contiene las reclamaciones, las pólizas y las respuestas del tramitador.
 - **`experiments/`** contiene una carpeta por experimento y los comandos para comparar.
-  - Cada carpeta tiene un `run_langsmith.py` corto, con solo lo que hace distinto a ese experimento. La 4 tiene además `memory.py`, que prepara la memoria, y `show_memory.py`, que la enseña. La 5 tiene `graph.py` (el grafo), `database.py` (la base de datos), `show_checkpoints.py` y `check_durability.py`.
+  - Cada carpeta tiene un `run_langsmith.py` corto, con solo lo que hace distinto a ese experimento. La 4 tiene además `memory.py`, que prepara la memoria, y `show_memory.py`, que la enseña. La 5 tiene `graph.py` (el grafo), `database.py` (la base de datos), `show_checkpoints.py` y `check_durability.py`. La 6 tiene su propio `graph.py`, y `check_parallel.py`, que lo prueba gratis.
   - `shared/` contiene lo que usan todos:
     - `settings.py`: los ajustes (modelos, repeticiones, número de claims y dataset por defecto). Es el que más vas a tocar.
     - `claims.py`: carga los claims del dataset elegido.
