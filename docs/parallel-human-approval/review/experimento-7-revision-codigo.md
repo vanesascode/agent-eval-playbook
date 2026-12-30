@@ -81,7 +81,7 @@ el modelo escribe mal la póliza (KeyError)     → FAILED after 1 attempts → 
 - 📎 **Contexto:** la política está copiada del 6. Lo nuevo es que aquí también cubre `ask_for_decision`, que da `RuntimeError`, y que el fallo queda guardado.
 - 🧪 **Cómo lo pruebas tú:** no se puede a mano, porque depende de un error del modelo.
 - 🤖 **Prueba automática:** en `check_batch.py`, cambiar `ConnectionError("made up")` por `RuntimeError("made up")` en `MadeUpModel`: la comprobación de los 3 intentos da `FAIL`. En memoria se probaron los dos casos, y el de la póliza siguió fallando tras dos reanudaciones. Con el arreglo del comentario #4, los dos se resolvieron.
-- 🔧 **Estado:** arreglado (2026-12-29): se reintenta cualquier error (`retry_on=Exception`), y al modelo se le dice que la póliza no existe para que la corrija (`explain_tool_error`). Pruebas: secciones 3 y 9. El 6 usa la misma política y no se ha tocado: apuntado en el plan.
+- 🔧 **Estado:** arreglado (2026-12-29): se reintenta cualquier error (`retry_on=Exception`), y al modelo se le dice que la póliza no existe para que la corrija (en `shared/tools.py`, así que vale para todos). Pruebas: secciones 3 y 9. El 6 usaba la misma política y también está arreglado.
 
 ### #5 · 🟡 LOW · Al reanudar, el resumen puede decir que no espera nadie
 

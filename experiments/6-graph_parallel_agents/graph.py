@@ -35,12 +35,13 @@ from shared.scoring import needs_approval
 # so that if 10 agents fail at once they do not all come back at the same instant. While it waits, the claim keeps its place:
 # with 5 at once, if one is waiting there are 4 working.
 #
-# Which errors are tried again: a 429, a dropped connection, a time out... Not a ValueError, a TypeError or a RuntimeError, because they
-# are mistakes in the code and would fail again in the same way (default_retry_on, in LangGraph, has the whole list).
+# Which errors are tried again: all of them (retry_on=Exception). By default, LangGraph leaves out a ValueError or a RuntimeError, because they
+# are usually mistakes in the code. But some come from the model's side: if OpenRouter answers with an error inside a normal reply,
+# LangChain raises a ValueError. A mistake in the code would fail 3 times in the same way, and that only costs a little time.
 #
 # Is it safe to repeat a claim? Yes: if the agent had already recorded its decision when it failed, record_decision
 # refuses the second one and the first one stands. In a real system, a node that is retried must never be able to pay twice.
-RETRY = RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0, jitter=True)
+RETRY = RetryPolicy(retry_on=Exception, max_attempts=3, initial_interval=0.5, backoff_factor=2.0, jitter=True)
 
 
 class Dispatch(TypedDict):

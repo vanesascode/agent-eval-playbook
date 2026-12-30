@@ -46,9 +46,12 @@
 - Que la persona corrija el importe: solo aprueba o rechaza.
 
 ## Para después
-- El experimento 5 usa `state.next` de forma parecida a como lo hacía este antes del hallazgo 1 de la revisión. Falta comprobar si tiene el mismo fallo, en un cambio aparte.
-- El experimento 6 no reintenta algunos fallos (por ejemplo, un `RuntimeError` o una póliza que no existe), porque su `RetryPolicy` no lleva `retry_on`. Mirarlo aparte.
-- El 5 falla con una póliza que no existe, y con una `DATABASE_URL` mal escrita da un error largo de Python. El 7 ya lo corrige.
 - El 7 no avisa cuando `MAX_REQUESTS_PER_MINUTE` está puesto (el 6 sí). Y con `N_TIMES` mayor que 1, los claims se enlazan con LangSmith al final de todas las repeticiones: si una falla, las anteriores se quedan sin enlazar.
 - Comparar el 5 y el 7 con los 25 claims (`TINY = False`, unos 2 céntimos cada uno), para ver si acierta igual en menos tiempo.
 - El GIF del README principal enseña la salida de la terminal antes de los colores nuevos.
+
+## Arreglado también en los experimentos anteriores (2026-12-30)
+- **Póliza que no existe:** la calculadora (`shared/tools.py`) se lo dice al modelo para que la corrija. Antes fallaba el claim entero. Vale para el 3, el 4, el 5, el 6 y el 7.
+- **Reintentos del 6:** se reintenta cualquier error, como en el 7.
+- **Cortes del 5 al guardar un paso:** un claim aprobado podía quedarse sin pagar, sin que se pudiera aprobar ni terminar. Ahora sale en la lista y se termina con `--finish`.
+- **`DATABASE_URL` mal escrita en el 5:** sale un mensaje claro.

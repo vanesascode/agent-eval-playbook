@@ -21,7 +21,6 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
-from langgraph.prebuilt.tool_node import ToolInvocationError
 from langgraph.types import Command, interrupt
 
 from database import pay_once, save_review_once
@@ -45,19 +44,6 @@ class ClaimState(TypedDict):
     approved: bool
     reviewed_by: str
     review_reason: str
-
-
-def explain_tool_error(error: Exception):
-    """Tell the model what is wrong with its call to a tool, so that it can correct it.
-
-    By default, ToolNode only does it when an argument has the wrong type. With a policy that does not exist, the claim would fail, and it
-    could never be finished: the wrong call is already saved, so it would be repeated every time.
-    """
-    if isinstance(error, ToolInvocationError):
-        return error.message
-    if isinstance(error, KeyError):
-        return f"{error} does not exist. Check the policy id in the claim and call the tool again"
-    raise error
 
 
 def build_claim_graph(pool, call_agent, call_decision):
@@ -112,7 +98,7 @@ def build_claim_graph(pool, call_agent, call_decision):
 
     builder = StateGraph(ClaimState)
     builder.add_node("agent", agent)
-    builder.add_node("tools", ToolNode([calculate_payout], handle_tool_errors=explain_tool_error))
+    builder.add_node("tools", ToolNode([calculate_payout]))
     builder.add_node("decide", decide)
     builder.add_node("approval", approval)
     builder.add_node("pay", pay)

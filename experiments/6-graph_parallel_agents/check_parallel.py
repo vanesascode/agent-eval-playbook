@@ -70,6 +70,17 @@ def run_checks():
     check("The summary counts 4 replies of 429, 2 claims started again and 1 failed", (summary["replies_429"], summary["retried"], summary["failed"]) == (4, 2, 1))
     show_summary(summary, 5)
 
+    failed_once = []
+
+    def agent_with_a_bad_reply(claim):
+        if claim["claim_id"] == "CLM-3" and not failed_once:
+            failed_once.append(True)
+            raise ValueError("made up")  # what LangChain raises if OpenRouter's reply has an error inside
+        return make_agent()(claim)
+
+    others, _ = run(10, agent_with_a_bad_reply)
+    check("A reply with an error inside is tried again too, not only a 429", "error" not in others["CLM-3"] and len(others["CLM-3"]["attempts"]) == 2)
+
     print("\n3. The scores of time")
     # The handler's made-up answers: all approved but the first one.
     expected = {claim_id: {"decision": "decline" if claim_id == "CLM-1" else "approve", "payout": 0.0 if claim_id == "CLM-1" else 100.0} for claim_id in answers}

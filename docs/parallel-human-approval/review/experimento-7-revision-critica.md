@@ -70,7 +70,7 @@ Resuelto (2026-12-29): los dos README explican que hay que sumar los `refer`.
 
 ⚠️ Problema 6: si `DATABASE_URL` está mal escrita, sale un error largo de Python. `database.py:82` solo recoge `OperationalError`, y este es `ProgrammingError`. El 5 tiene la misma línea. 🧪 Cómo verlo: `DATABASE_URL="hola"` y `review_claims.py` ➜ `psycopg.ProgrammingError: missing "=" after "hola"`. Ese texto repite parte de lo escrito.
 
-Resuelto (2026-12-29): sale un mensaje corto, que no enseña la dirección porque lleva la contraseña. El 5 no se ha tocado.
+Resuelto (2026-12-29): sale un mensaje corto, que no enseña la dirección porque lleva la contraseña. El 5 también está arreglado.
 
 ### 5. ¿Es lo más simple?
 

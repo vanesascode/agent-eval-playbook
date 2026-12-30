@@ -13,13 +13,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from langchain_core.messages import AIMessage
+from langgraph.checkpoint.postgres import PostgresSaver
 from langsmith import tracing_context
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
-from database import delete_thread, find_payments, find_unpaid_threads, open_database, pay_once, show_database  # noqa: E402
+from database import delete_thread, find_payments, find_unpaid_threads, find_waiting_threads, open_database, pay_once, show_database  # noqa: E402
 from graph import approve, build_graph, carry_on, new_thread_id, show_graph, start, thread_config  # noqa: E402
 from shared.claims import claims  # noqa: E402
 from shared.colors import pass_or_fail  # noqa: E402
+from show_checkpoints import payment_was_cut_short  # noqa: E402
 
 CLAIM = claims[0]  # any claim will do: the answers are made up
 CRASH = "--crash-here"  # how this script calls itself to be the program that crashes
@@ -50,6 +52,28 @@ def must_not_be_called(*args):
 def crash(*args):
     """Stop the whole program at once, as a power cut would. Nothing is closed or saved on the way out."""
     os._exit(CRASH_CODE)
+
+
+def fail_to_save(thread_id, step):
+    """Make the checkpoint of one step fail once, when the result of that step is already saved: as if the connection were cut between the two."""
+    really_put, left = PostgresSaver.put, [1]
+
+    def put(self, config, checkpoint, metadata, new_versions):
+        if config["configurable"]["thread_id"] == thread_id and metadata["step"] == step and left:
+            left.pop()
+            raise ConnectionError("made up, while saving")
+        return really_put(self, config, checkpoint, metadata, new_versions)
+
+    return patch.object(PostgresSaver, "put", put)
+
+
+def cut_while_saving(thread_id, step, work):
+    """Do some work on a claim, with the connection cut in the middle of saving that step."""
+    with fail_to_save(thread_id, step):
+        try:
+            work()
+        except ConnectionError:
+            pass
 
 
 def run_checks(pool, new_thread):
@@ -99,6 +123,29 @@ def run_checks(pool, new_thread):
     print("\n4. Never paying twice (pay_once in database.py)")
     paid_again = pay_once(pool, thread, CLAIM["claim_id"], 2500.0, "Dana")
     check("paying it again does nothing", not paid_again and len(find_payments(pool, thread)) == 1)
+
+    print("\n5. The connection is cut while a step is being saved")
+    def lists(thread_id):
+        """In which lists of show_checkpoints.py the claim is, and whether --finish accepts it."""
+        return thread_id in find_waiting_threads(pool, limit=1000), thread_id in find_unpaid_threads(pool, limit=1000), payment_was_cut_short(no_model.get_state(thread_config(thread_id)))
+
+    model = build_graph(pool, fake_agent, fake_decision("approve", 1500.0))
+    approved = new_thread()
+    start(model, CLAIM, approved)
+    cut_while_saving(approved, 3, lambda: approve(no_model, approved, "Dana"))
+    check("after the approval: the claim is not waiting any more, and it is found as not paid", lists(approved) == (False, True, True))
+    carry_on(no_model, approved)
+    check("it can be finished, with the approval that was already given", [p["approved_by"] for p in find_payments(pool, approved)] == ["Dana"] and lists(approved) == (False, False, False))
+
+    decided = new_thread()
+    cut_while_saving(decided, 2, lambda: start(model, CLAIM, decided))
+    found = lists(decided) == (False, True, True)
+    carry_on(no_model, decided)
+    check("after the decision: the claim is found, and when it is finished it waits for a person", found and lists(decided) == (True, False, False) and not find_payments(pool, decided))
+
+    paid = new_thread()
+    cut_while_saving(paid, 3, lambda: start(build_graph(pool, fake_agent, fake_decision("approve", 500.0)), CLAIM, paid))
+    check("after the payment: it is not in the list of claims without paying", len(find_payments(pool, paid)) == 1 and not lists(paid)[1])
 
 
 def main():
