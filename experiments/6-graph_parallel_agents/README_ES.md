@@ -127,4 +127,4 @@ Comprueba que nunca hay más claims a la vez que el máximo, que un claim con un
 
 Este experimento no guarda sus pasos, así que no tiene `thread_id`: el lote entero es una sola ejecución. Si el programa se corta, hay que empezar de nuevo. Y no podría pararse a esperar una firma, porque un solo claim esperando dejaría el lote entero sin terminar.
 
-Para eso, cada claim necesita su propio hilo, como en el [experimento 5](../5-graph_agent_human_approval/README_ES.md). Juntar las dos cosas será el siguiente experimento.
+Para eso, cada claim necesita su propio hilo, como en el [experimento 5](../5-graph_agent_human_approval/README_ES.md). El [experimento 7](../7-graph_parallel_agents_human_approval/README_ES.md) junta las dos cosas.

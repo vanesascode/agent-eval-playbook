@@ -19,7 +19,7 @@ from langgraph.errors import NodeError
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, RetryPolicy, Send
 
-from shared.colors import style
+from shared.colors import count_problem, show_field, style
 from shared.model import measure_calls
 from shared.scoring import needs_approval
 
@@ -165,15 +165,17 @@ def run_dispatcher(dispatcher, max_concurrency):
 def show_summary(summary, max_concurrency):
     """Print the summary of the batch in words."""
     decisions = ", ".join(f"{count} {name}" for name, count in summary["decisions"].items())
-    print(f"\nThe batch: {summary['claims']} claims, with up to {max_concurrency} at once")
-    print(f"  Decisions: {decisions}. Waiting for a person's approval: {summary['waiting_for_approval']}")
+    print(f"\n{style('The batch', 'title')}: {summary['claims']} claims, with up to {max_concurrency} at once\n")
+    show_field("Decisions", decisions)
+    show_field("Approval", f"{summary['waiting_for_approval']} would need a person")
     if summary["waited_for_limit"] >= 0.1:
-        print(f"  Time: {summary['seconds']:.0f} s, with waits for our own limit of requests per minute. To see what working at once saves, set MAX_REQUESTS_PER_MINUTE to None")
+        show_field("Time", f"{summary['seconds']:.0f} s, with waits for our own limit of requests per minute. To see what working at once saves, set MAX_REQUESTS_PER_MINUTE to None")
     else:
-        print(f"  Time: {summary['seconds']:.0f} s. The same work one claim after another would be about {summary['seconds_one_by_one']:.0f} s")
+        show_field("Time", f"{summary['seconds']:.0f} s. The same work one claim after another would be about {summary['seconds_one_by_one']:.0f} s")
     missing = f", without the calls of {summary['failed_attempts']} failed attempts, which are paid for too" if summary["failed_attempts"] else ""
-    print(f"  Cost of the model: ${summary['llm_cost']:.4f}{missing}")
-    print(f"  Problems: {summary['replies_429']} replies of '429 Too Many Requests', {summary['retried']} claims started again, {summary['failed']} claims failed")
+    show_field("Cost", f"${summary['llm_cost']:.4f}{missing}")
+    slowed, retried = count_problem(summary["replies_429"], "replies of '429 Too Many Requests'", "warning"), count_problem(summary["retried"], "claims started again", "warning")
+    show_field("Problems", f"{slowed}, {retried}, {count_problem(summary['failed'], 'claims failed')}")
     if summary["failed"]:
         print("  Some claims have no answer. If the reason (printed above) is a 429, there are too many agents at once: lower MAX_CONCURRENCY")
     elif summary["replies_429"]:

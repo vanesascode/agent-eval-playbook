@@ -14,6 +14,7 @@ import json
 import sys
 from pathlib import Path
 
+from shared.colors import style
 from shared.settings import DEFAULT_DATASET, TINY
 
 DATA = Path(__file__).parents[2] / "data"
@@ -84,5 +85,5 @@ def show_claims_to_run():
     """Print how many claims this run uses, and how many of them the handlers approved, declined and referred."""
     chosen = [claim for claim in claims if is_tiny(claim)] if TINY else claims
     decisions = [labels[claim["claim_id"]]["decision"] for claim in chosen]
-    print(f"Running {len(chosen)} claims of {DATASET_KEY} (TINY = {TINY})")
+    print(style(f"Running {len(chosen)} claims of {DATASET_KEY} (TINY = {TINY})", "title"))
     print("Right answers: " + ", ".join(f"{decisions.count(name)} {name}" for name in ("approve", "decline", "refer")) + "\n")

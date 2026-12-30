@@ -10,7 +10,7 @@ Este repo es un ejemplo completo de cómo hacerlo. El caso es una aseguradora de
 
 ## Los experimentos
 
-Hay seis versiones del agente. Cada una añade una sola cosa a otra más sencilla, y así se puede ver qué aporta cada pieza.
+Hay siete versiones del agente. Cada una añade una sola cosa a otra más sencilla, y así se puede ver qué aporta cada pieza.
 
 | Carpeta | Qué prueba |
 | --- | --- |
@@ -20,6 +20,7 @@ Hay seis versiones del agente. Cada una añade una sola cosa a otra más sencill
 | `4-agent_calculator_rag` | El anterior, más una memoria donde buscar datos (RAG) |
 | `5-graph_agent_human_approval` | El 3, sin la memoria, hecho con LangGraph: guarda cada paso y se para si hace falta una firma |
 | `6-graph_parallel_agents` | El 3, trabajando varios claims a la vez |
+| `7-graph_parallel_agents_human_approval` | El 5, trabajando varios claims a la vez: los que necesitan una firma esperan sin frenar a los demás |
 
 **El nombre de la carpeta es el nombre del experimento.** Es el que usas en todos los comandos, y también el que aparece en LangSmith.
 
@@ -27,11 +28,11 @@ La primera palabra del nombre dice cómo está construido:
 
 - **`llm`**: una llamada al modelo.
 - **`agent`**: un agente ya hecho, con `create_agent` de LangChain. Le damos el modelo, las herramientas y las instrucciones, y él se organiza.
-- **`graph`**: los pasos los definimos nosotros, con LangGraph, en un fichero `graph.py`.
+- **`graph`**: los pasos los definimos nosotros, con LangGraph, en un fichero `graph.py` (en el 7 hay dos: `claim_graph.py` y `dispatcher.py`).
 
 `create_agent` también crea por dentro un grafo de LangGraph (el modelo y las herramientas, en bucle). La diferencia es quién lo define.
 
-Los tres últimos tienen su propia guía, dentro de su carpeta: [4: la memoria](experiments/4-agent_calculator_rag/README_ES.md), [5: la firma de una persona](experiments/5-graph_agent_human_approval/README_ES.md) y [6: varios agentes a la vez](experiments/6-graph_parallel_agents/README_ES.md).
+Los cuatro últimos tienen su propia guía, dentro de su carpeta: [4: la memoria](experiments/4-agent_calculator_rag/README_ES.md), [5: la firma de una persona](experiments/5-graph_agent_human_approval/README_ES.md), [6: varios agentes a la vez](experiments/6-graph_parallel_agents/README_ES.md) y [7: las dos cosas juntas](experiments/7-graph_parallel_agents_human_approval/README_ES.md).
 
 ## Comandos principales
 
@@ -65,7 +66,7 @@ uv run python export_rationales_from_langsmith.py 3-agent_calculator
 
 Todos usan los claims de `DEFAULT_DATASET`, menos `list_runs_from_langsmith.py`, que enseña los de los dos datasets. Para usar otros, añade `--dataset even-harder` al final.
 
-Con más detalle: [lanzar](#tu-primera-evaluación), [elegir los claims](#elegir-los-claims), [comparar](#comparar-experimentos), [leer por qué decidió](#leer-por-qué-decidió-cada-cosa) y [probar modelos](#probar-otros-modelos). Los experimentos 4, 5 y 6 tienen además comandos propios, en la guía de su carpeta.
+Con más detalle: [lanzar](#tu-primera-evaluación), [elegir los claims](#elegir-los-claims), [comparar](#comparar-experimentos), [leer por qué decidió](#leer-por-qué-decidió-cada-cosa) y [probar modelos](#probar-otros-modelos). Los experimentos 4, 5, 6 y 7 tienen además comandos propios, en la guía de su carpeta.
 
 ## Preparar el repo
 
@@ -222,9 +223,9 @@ Las demás ayudan a entender por qué falla:
 | `found_fact` | ¿Encontró en su memoria el dato que necesitaba? Solo sale en el experimento 4 con `even-harder`. |
 | `seconds_per_claim` | ¿Cuánto tarda un claim, de media? |
 | `slowest_claim` | ¿Cuánto tarda el claim más lento? |
-| `seconds_per_run` | ¿Cuánto tarda el lote entero, contando también los claims que fallan? Solo en el experimento 6, que trabaja varios a la vez. |
+| `seconds_per_run` | ¿Cuánto tarda el lote entero, contando también los claims que fallan? Solo en los experimentos 6 y 7, que trabajan varios a la vez. |
 | `replies_429` | ¿Cuántas veces respondió OpenRouter «demasiadas peticiones», en los claims que al final se respondieron? |
-| `retried_claims` | ¿Cuántos claims hubo que volver a empezar desde el principio, y al final se respondieron? Solo en el experimento 6. |
+| `retried_claims` | ¿Cuántos claims fallaron y hubo que volver a intentar, y al final se respondieron? Solo en los experimentos 6 y 7. |
 
 ### Qué nota es buena
 
@@ -305,7 +306,7 @@ En una aseguradora real, un agente no debería pagar mucho dinero sin que nadie 
 | El agente no sabe qué hacer (`refer`) | Una persona lo decide | El agente |
 | El seguro no lo cubre (`decline`) | Se rechaza | El agente |
 
-La regla la aplica el código y no el modelo, que podría olvidarla. Solo el experimento 5 se para de verdad y espera a alguien. En los demás no hay nadie firmando: solo marcan qué claims lo necesitarían. La respuesta del agente sigue siendo `approve` con su importe, así que las demás notas no cambian.
+La regla la aplica el código y no el modelo, que podría olvidarla. Solo los experimentos 5 y 7 se paran de verdad y esperan a alguien. En los demás no hay nadie firmando: solo marcan qué claims lo necesitarían. La respuesta del agente sigue siendo `approve` con su importe, así que las demás notas no cambian.
 
 De ahí salen dos notas que conviene leer juntas. **`unsupervised_mistakes`** es la parte de `cost_of_mistakes` que nadie vería a tiempo: los pagos equivocados de 1.000 \$ o menos. **`needs_approval`** es el trabajo que cuesta esa seguridad. Por ejemplo, con estos errores:
 
@@ -319,19 +320,31 @@ Suponemos que quien firma se da cuenta del error, y en la vida real no siempre p
 
 ### Apuntar una nota a mano: `create_feedback`
 
-Aquí no hace falta: `evaluate`, de LangSmith, lanza los claims y guarda las notas que devuelven `score_claim` y `score_run` (están en `shared/langsmith_run.py`). Pero también se puede apuntar una nota a mano en algo que ya está en LangSmith:
+Las notas de las tablas anteriores se ponen solas. Al lanzar un experimento, el programa compara cada respuesta del agente con la del tramitador y guarda el resultado en LangSmith. No tienes que hacer nada.
+
+Pero hay cosas que ningún programa puede saber en ese momento, porque dependen de una persona o pasan más tarde. Por ejemplo:
+
+- **Si el cliente quedó contento:** el 👍 o 👎 que da a una respuesta.
+- **Si la persona que revisa un pago está de acuerdo con el agente:** lo aprueba o lo rechaza.
+- **Si la decisión resultó ser mala:** semanas después, un cliente reclama y tenía razón.
+
+Para eso está `create_feedback`: añade una nota a una respuesta del agente que ya está guardada en LangSmith. Es como volver a un examen ya corregido y escribir algo en el margen.
+
+**En este repo lo usa el experimento 7.** Cuando Dana rechaza un pago porque falta el recibo, se guarda así:
 
 ```python
 from langsmith import Client
 
-Client().create_feedback(run_id, key="customer_thumbs_up", score=1, comment="Resuelto con un solo mensaje")
+Client().create_feedback(
+    run_id,                           # a qué respuesta del agente le pones la nota
+    key="person_approved",            # el nombre de la nota
+    score=0,                          # 1 = lo aprobó, 0 = lo rechazó
+    comment="Dana: falta el recibo",  # el motivo
+    session_id=project_id,            # el experimento de LangSmith donde está esa respuesta
+)
 ```
 
-`run_id` es el identificador de la ejecución en LangSmith. Sirve para lo que solo se sabe más tarde, fuera de una evaluación:
-
-- **Lo que opina el cliente:** el 👍 o 👎 que da a una respuesta.
-- **Lo que decide quien firma:** en el experimento 5, si aprobó el pago tal cual o tuvo que corregirlo. Eso mide cuánto acierta el agente en claims reales, donde no hay una respuesta correcta con la que comparar.
-- **Lo que se descubre semanas después:** por ejemplo, un cliente reclama y resulta que el agente se había equivocado.
+Después, en LangSmith, verás `person_approved` junto a las demás notas de ese claim. `run_id` y `project_id` son los identificadores que LangSmith da a cada respuesta y a cada experimento. El experimento 7 los guarda en su base de datos, así que no tienes que buscarlos.
 
 ### Cuántas veces lanzarlo
 
@@ -363,7 +376,7 @@ Cuando termine, saca la tabla que los compara. Solo incluye los lanzamientos hec
 uv run python compare_experiments_from_langsmith.py --models
 ```
 
-Esta tabla añade tres columnas: `at_once` (cuántos claims se trabajaban a la vez: 1, salvo en el experimento 6), `format_errors` (respuestas con un formato inservible que hubo que volver a pedir) y `failed` (claims que se quedaron sin respuesta). También se guarda en un CSV, `models_table_<dataset>.csv`.
+Esta tabla añade tres columnas: `at_once` (cuántos claims se trabajaban a la vez: 1, salvo en los experimentos 6 y 7), `format_errors` (respuestas con un formato inservible que hubo que volver a pedir) y `failed` (claims que se quedaron sin respuesta). También se guarda en un CSV, `models_table_<dataset>.csv`.
 
 <details>
 <summary>Lanzar una sola vez con un modelo que no es el primero</summary>
@@ -382,7 +395,7 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmi
 
 ## Si algo falla
 
-- **Error `429`**: OpenRouter está recibiendo demasiadas peticiones tuyas. Puede pasar con una cuenta nueva. Pon `MAX_REQUESTS_PER_MINUTE = 18` en `shared/settings.py`: el repo esperará entre llamadas para no pasar de ese número. Si aun así te ocurre, bájalo. En el experimento 6, prueba antes a bajar `MAX_CONCURRENCY`.
+- **Error `429`**: OpenRouter está recibiendo demasiadas peticiones tuyas. Puede pasar con una cuenta nueva. Pon `MAX_REQUESTS_PER_MINUTE = 18` en `shared/settings.py`: el repo esperará entre llamadas para no pasar de ese número. Si aun así te ocurre, bájalo. En los experimentos 6 y 7, prueba antes a bajar `MAX_CONCURRENCY`.
 - **No se puede escribir el CSV**: ciérralo en Excel y repite el comando.
 - **«No experiment starting with...»**: ese experimento no se ha lanzado todavía con ese dataset, o falta `--dataset` en el comando.
 
@@ -390,12 +403,12 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmi
 
 - **`data/`** contiene las reclamaciones, las pólizas y las respuestas del tramitador.
 - **`experiments/`** contiene una carpeta por experimento y los comandos para comparar.
-  - Cada carpeta tiene un `run_langsmith.py` corto, con solo lo que hace distinto a ese experimento. La 4 tiene además `memory.py`, que prepara la memoria, y `show_memory.py`, que la enseña. La 5 tiene `graph.py` (el grafo), `database.py` (la base de datos), `show_checkpoints.py` y `check_durability.py`. La 6 tiene su propio `graph.py`, y `check_parallel.py`, que lo prueba gratis.
+  - Cada carpeta tiene un `run_langsmith.py` corto, con solo lo que hace distinto a ese experimento. La 4 tiene además `memory.py`, que prepara la memoria, y `show_memory.py`, que la enseña. La 5 tiene `graph.py` (el grafo), `database.py` (la base de datos), `show_checkpoints.py` y `check_durability.py`. La 6 tiene su propio `graph.py`, y `check_parallel.py`, que lo prueba gratis. La 7 tiene `claim_graph.py` (el grafo de un claim), `dispatcher.py` (el que los reparte), `database.py`, `review_claims.py` (para aprobar o rechazar), `langsmith_notes.py` (que apunta esas decisiones en LangSmith) y `check_batch.py`, que lo prueba sin llamar al modelo.
   - `shared/` contiene lo que usan todos:
     - `settings.py`: los ajustes (modelos, repeticiones, número de claims y dataset por defecto). Es el que más vas a tocar.
     - `claims.py`: carga los claims del dataset elegido.
     - `prompts.py` y `tools.py`: las instrucciones y las herramientas de los agentes. `payout_calculator.py` tiene las reglas de la calculadora y el límite a partir del cual hace falta una firma.
-    - `model.py` y `agent.py`: la llamada al modelo y la ejecución del agente en un claim. `structured_decision.py` le pide la decisión con un formato fijo (experimentos 1 y 5).
+    - `model.py` y `agent.py`: la llamada al modelo y la ejecución del agente en un claim. `structured_decision.py` le pide la decisión con un formato fijo (experimentos 1, 5 y 7).
     - `scoring.py` y `reports.py`: las notas y lo que ves al terminar. `score_guide.py` explica cada nota.
     - `colors.py`: los colores de la terminal. Si no los quieres, pon `NO_COLOR=1`.
     - `langsmith_run.py`: sube los claims, lanza el experimento y lo puntúa.

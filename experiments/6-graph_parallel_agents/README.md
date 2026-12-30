@@ -127,4 +127,4 @@ It checks that there are never more claims at once than the maximum, that a clai
 
 This experiment doesn't save its steps, so it has no `thread_id`: the whole batch is a single run. If the program is cut short, it has to start again. And it couldn't stop for a person's approval, because a single claim waiting would leave the whole batch unfinished.
 
-For that, each claim needs its own thread, as in [experiment 5](../5-graph_agent_human_approval/README.md). Putting the two together will be the next experiment.
+For that, each claim needs its own thread, as in [experiment 5](../5-graph_agent_human_approval/README.md). [Experiment 7](../7-graph_parallel_agents_human_approval/README.md) puts the two together.

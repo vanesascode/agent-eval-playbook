@@ -92,7 +92,7 @@ SCORE_GUIDE = {
         "means": "what the whole batch took, in seconds, from the first claim starting to the last one finishing. It counts all of them, also the ones that failed.",
         "range": "slowest_claim and up",
         "better": "lower",
-        "why": "it is what several agents at once improve. Only experiment 6 has it. It does include the wait for our limit of requests per minute.",
+        "why": "it is what several agents at once improve. Only experiments 6 and 7 have it. It does include the wait for our limit of requests per minute.",
     },
     "replies_429": {
         "means": "times that OpenRouter answered '429 Too Many Requests' on the claims that were answered in the end.",
@@ -101,10 +101,10 @@ SCORE_GUIDE = {
         "why": "each one is a call that had to wait and be made again. Many of them mean too many agents at once.",
     },
     "retried_claims": {
-        "means": "claims that failed and had to be started again from the beginning (RetryPolicy), and were answered in the end.",
+        "means": "claims that failed and had to be tried again (RetryPolicy), and were answered in the end.",
         "range": "0 up to all the claims",
         "better": "lower",
-        "why": "the calls of the failed attempt are paid for, and they are not in llm_cost. Only experiment 6 has it.",
+        "why": "the calls of the failed attempt are paid for, and they are not in llm_cost. Only experiments 6 and 7 have it. In 7, only the step that failed is repeated.",
     },
 }
 

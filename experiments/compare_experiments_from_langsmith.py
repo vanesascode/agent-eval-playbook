@@ -15,7 +15,7 @@
 # One row for each combination of experiment, model, reasoning and claims at once. It prints two tables in the terminal (accuracy, cost_of_mistakes
 # and seconds_per_claim with one column for each repetition and one for the average; then decision_acc and recall the same way, and the other scores) and
 # saves models_table_<dataset>.csv, in this folder, with all the columns as numbers.
-# at_once is how many claims were worked at the same time: 1, except in experiment 6 (MAX_CONCURRENCY). 5 at once and 25 at once are different rows.
+# at_once is how many claims were worked at the same time: 1, except in experiments 6 and 7 (MAX_CONCURRENCY). 5 at once and 25 at once are different rows.
 # technique is LLM (a single call to the model) or Agent (a model with tools in a loop); experiment is the folder of the experiment.
 # It reads the metadata that each experiment saves when it is launched (model, reasoning, technique, tiny, batch), takes the latest
 # launch of each combination and averages its N_TIMES repetitions. There is no need to give any names.
@@ -136,7 +136,8 @@ def launch_numbers(projects, runs_by_project, examples_by_id, expected_by_claim)
         # The seconds each claim took, without the wait for the request limit (decide saves them). Earlier experiments
         # did not save them: how long the run lasted in LangSmith is used instead.
         seconds = [answer["seconds"] for answer in answers.values() if "seconds" in answer]
-        if not seconds:
+        # A batch of experiment 7 that was cut short has no times either, and there how long it lasted in LangSmith means nothing.
+        if not seconds and not any(answer.get("continued") for answer in answers.values()):
             seconds = [(run.end_time - run.start_time).total_seconds() for run in runs if run.start_time and run.end_time]
         approvals = table["handler"] == "approve"
         repetitions.append({

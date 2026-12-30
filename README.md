@@ -10,7 +10,7 @@ This repo is a complete example of how to do it. The case is a travel insurance 
 
 ## The experiments
 
-There are six versions of the agent. Each one adds a single thing to a simpler one, so you can see what each piece contributes.
+There are seven versions of the agent. Each one adds a single thing to a simpler one, so you can see what each piece contributes.
 
 | Folder | What it tests |
 | --- | --- |
@@ -20,6 +20,7 @@ There are six versions of the agent. Each one adds a single thing to a simpler o
 | `4-agent_calculator_rag` | The previous one, plus a memory where it can look up facts (RAG) |
 | `5-graph_agent_human_approval` | Number 3, without the memory, built with LangGraph: it saves every step and stops if a person has to approve |
 | `6-graph_parallel_agents` | Number 3, working several claims at once |
+| `7-graph_parallel_agents_human_approval` | Number 5, working several claims at once: the ones that need a person wait without stopping the others |
 
 **The folder name is the name of the experiment.** It's the one you use in every command, and also the one that appears in LangSmith.
 
@@ -27,11 +28,11 @@ The first word of the name tells you how it is built:
 
 - **`llm`**: one call to the model.
 - **`agent`**: a ready-made agent, with LangChain's `create_agent`. We give it the model, the tools and the instructions, and it organises itself.
-- **`graph`**: we define the steps ourselves, with LangGraph, in a `graph.py` file.
+- **`graph`**: we define the steps ourselves, with LangGraph, in a `graph.py` file (in 7 there are two: `claim_graph.py` and `dispatcher.py`).
 
 `create_agent` also builds a LangGraph graph inside (the model and the tools, in a loop). The difference is who defines it.
 
-The last three have their own guide, inside their folder: [4: the memory](experiments/4-agent_calculator_rag/README.md), [5: a person's approval](experiments/5-graph_agent_human_approval/README.md) and [6: several agents at once](experiments/6-graph_parallel_agents/README.md).
+The last four have their own guide, inside their folder: [4: the memory](experiments/4-agent_calculator_rag/README.md), [5: a person's approval](experiments/5-graph_agent_human_approval/README.md), [6: several agents at once](experiments/6-graph_parallel_agents/README.md) and [7: both things together](experiments/7-graph_parallel_agents_human_approval/README.md).
 
 ## Main commands
 
@@ -65,7 +66,7 @@ uv run python export_rationales_from_langsmith.py 3-agent_calculator
 
 They all use the claims of `DEFAULT_DATASET`, except `list_runs_from_langsmith.py`, which shows both datasets. To use others, add `--dataset even-harder` at the end.
 
-In more detail: [running](#your-first-evaluation), [choosing the claims](#choose-the-claims), [comparing](#compare-experiments), [reading why it decided](#read-why-it-made-each-decision) and [trying models](#try-other-models). Experiments 4, 5 and 6 also have commands of their own, in the guide inside their folder.
+In more detail: [running](#your-first-evaluation), [choosing the claims](#choose-the-claims), [comparing](#compare-experiments), [reading why it decided](#read-why-it-made-each-decision) and [trying models](#try-other-models). Experiments 4, 5, 6 and 7 also have commands of their own, in the guide inside their folder.
 
 ## Set up the repo
 
@@ -222,9 +223,9 @@ The others help you understand why it fails:
 | `found_fact` | Did it find the fact it needed in its memory? Only appears in experiment 4 with `even-harder`. |
 | `seconds_per_claim` | How long does one claim take, on average? |
 | `slowest_claim` | How long does the slowest claim take? |
-| `seconds_per_run` | How long does the whole batch take, also counting the claims that fail? Only in experiment 6, which works several at once. |
+| `seconds_per_run` | How long does the whole batch take, also counting the claims that fail? Only in experiments 6 and 7, which work several at once. |
 | `replies_429` | How many times did OpenRouter answer "too many requests", on the claims that were answered in the end? |
-| `retried_claims` | How many claims had to be started again from the beginning, and were answered in the end? Only in experiment 6. |
+| `retried_claims` | How many claims failed and had to be tried again, and were answered in the end? Only in experiments 6 and 7. |
 
 ### What a good score looks like
 
@@ -305,7 +306,7 @@ In a real insurance company, an agent shouldn't pay out a lot of money without a
 | The agent doesn't know what to do (`refer`) | A person decides | The agent |
 | The policy doesn't cover it (`decline`) | It is declined | The agent |
 
-The code applies the rule, not the model, which could forget it. Only experiment 5 really stops and waits for someone. In the others nobody is approving anything: they only mark which claims would need it. The agent's answer is still `approve` with its amount, so the other scores don't change.
+The code applies the rule, not the model, which could forget it. Only experiments 5 and 7 really stop and wait for someone. In the others nobody is approving anything: they only mark which claims would need it. The agent's answer is still `approve` with its amount, so the other scores don't change.
 
 Two scores come from this, and they are best read together. **`unsupervised_mistakes`** is the part of `cost_of_mistakes` that nobody would see in time: the wrong payments of \$1,000 or less. **`needs_approval`** is the work that this safety costs. For example, with these mistakes:
 
@@ -319,19 +320,31 @@ We assume that the person notices the mistake, and in real life that doesn't alw
 
 ### Add a score by hand: `create_feedback`
 
-You don't need it here: LangSmith's `evaluate` runs the claims and saves the scores that `score_claim` and `score_run` return (they are in `shared/langsmith_run.py`). But a score can also be added by hand to anything that is already in LangSmith:
+The scores in the tables above are given automatically. When you run an experiment, the program compares each of the agent's answers with the handler's and saves the result in LangSmith. You don't have to do anything.
+
+But there are things that no program can know at that moment, because they depend on a person or happen later. For example:
+
+- **Whether the customer was happy:** the 👍 or 👎 they give to an answer.
+- **Whether the person who reviews a payment agrees with the agent:** they approve it or reject it.
+- **Whether the decision turned out to be a bad one:** weeks later, a customer appeals and they were right.
+
+That's what `create_feedback` is for: it adds a score to one of the agent's answers that is already saved in LangSmith. It's like going back to an exam that has been marked and writing something in the margin.
+
+**In this repo, experiment 7 uses it.** When Dana rejects a payment because the receipt is missing, it's saved like this:
 
 ```python
 from langsmith import Client
 
-Client().create_feedback(run_id, key="customer_thumbs_up", score=1, comment="It was solved in one message")
+Client().create_feedback(
+    run_id,                                  # which of the agent's answers gets the score
+    key="person_approved",                   # the name of the score
+    score=0,                                 # 1 = approved, 0 = rejected
+    comment="Dana: the receipt is missing",  # the reason
+    session_id=project_id,                   # the LangSmith experiment where that answer is
+)
 ```
 
-`run_id` is the id of the run in LangSmith. It's useful for what is only known later, outside an evaluation:
-
-- **What the customer thinks:** the 👍 or 👎 they give to an answer.
-- **What the person who approves decides:** in experiment 5, whether they approved the payment as it was or had to correct it. That measures how often the agent is right on real claims, where there is no answer key.
-- **What turns out weeks later:** for example, a customer appeals and the agent was wrong.
+Afterwards, in LangSmith, you'll see `person_approved` next to the claim's other scores. `run_id` and `project_id` are the ids that LangSmith gives to each answer and each experiment. Experiment 7 saves them in its database, so you don't have to look for them.
 
 ### How many times to run it
 
@@ -363,7 +376,7 @@ When it finishes, get the table that compares them. It only includes runs made w
 uv run python compare_experiments_from_langsmith.py --models
 ```
 
-This table adds three columns: `at_once` (how many claims were worked at the same time: 1, except in experiment 6), `format_errors` (replies in an unusable format that had to be asked for again) and `failed` (claims left without an answer). It is also saved as a CSV, `models_table_<dataset>.csv`.
+This table adds three columns: `at_once` (how many claims were worked at the same time: 1, except in experiments 6 and 7), `format_errors` (replies in an unusable format that had to be asked for again) and `failed` (claims left without an answer). It is also saved as a CSV, `models_table_<dataset>.csv`.
 
 <details>
 <summary>Run just once with a model that isn't the first one</summary>
@@ -382,7 +395,7 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmi
 
 ## If something goes wrong
 
-- **`429` error**: OpenRouter is getting too many requests from you. It can happen with a new account. Set `MAX_REQUESTS_PER_MINUTE = 18` in `shared/settings.py`: the repo will wait between calls so as not to go over that number. If it still happens to you, lower it. In experiment 6, first try lowering `MAX_CONCURRENCY`.
+- **`429` error**: OpenRouter is getting too many requests from you. It can happen with a new account. Set `MAX_REQUESTS_PER_MINUTE = 18` in `shared/settings.py`: the repo will wait between calls so as not to go over that number. If it still happens to you, lower it. In experiments 6 and 7, first try lowering `MAX_CONCURRENCY`.
 - **The CSV can't be written**: close it in Excel and run the command again.
 - **"No experiment starting with..."**: that experiment hasn't been run with that dataset yet, or `--dataset` is missing from the command.
 
@@ -390,12 +403,12 @@ MODEL=meta/muse-ember REASONING_EFFORT=high uv run python 1-llm_call/run_langsmi
 
 - **`data/`** holds the claims, the policies and the handler's answers.
 - **`experiments/`** holds one folder per experiment and the commands to compare them.
-  - Each folder has a short `run_langsmith.py`, with only what makes that experiment different. Folder 4 also has `memory.py`, which prepares the memory, and `show_memory.py`, which shows it. Folder 5 has `graph.py` (the graph), `database.py` (the database), `show_checkpoints.py` and `check_durability.py`. Folder 6 has its own `graph.py`, and `check_parallel.py`, which tests it for free.
+  - Each folder has a short `run_langsmith.py`, with only what makes that experiment different. Folder 4 also has `memory.py`, which prepares the memory, and `show_memory.py`, which shows it. Folder 5 has `graph.py` (the graph), `database.py` (the database), `show_checkpoints.py` and `check_durability.py`. Folder 6 has its own `graph.py`, and `check_parallel.py`, which tests it for free. Folder 7 has `claim_graph.py` (the graph of one claim), `dispatcher.py` (the one that hands them out), `database.py`, `review_claims.py` (to approve or reject), `langsmith_notes.py` (which notes those decisions in LangSmith) and `check_batch.py`, which tests it without calling the model.
   - `shared/` holds what they all use:
     - `settings.py`: the settings (models, repetitions, number of claims and default dataset). It's the one you'll change the most.
     - `claims.py`: loads the claims of the chosen dataset.
     - `prompts.py` and `tools.py`: the agents' instructions and tools. `payout_calculator.py` has the calculator's rules and the limit above which a person has to approve.
-    - `model.py` and `agent.py`: the call to the model, and running the agent on a claim. `structured_decision.py` asks it for the decision in a fixed format (experiments 1 and 5).
+    - `model.py` and `agent.py`: the call to the model, and running the agent on a claim. `structured_decision.py` asks it for the decision in a fixed format (experiments 1, 5 and 7).
     - `scoring.py` and `reports.py`: the scores and what you see at the end. `score_guide.py` explains each score.
     - `colors.py`: the colours of the terminal. If you don't want them, set `NO_COLOR=1`.
     - `langsmith_run.py`: uploads the claims, runs the experiment and scores it.
