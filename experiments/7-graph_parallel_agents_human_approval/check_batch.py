@@ -38,7 +38,7 @@ from database import (  # noqa: E402
 )
 from dispatcher import RETRY, run_batch, why_not_resume  # noqa: E402
 from langsmith_notes import send_decisions  # noqa: E402
-from shared.claims import claims  # noqa: E402
+from shared.claims import DATASET_KEY, claims  # noqa: E402
 from shared.colors import pass_or_fail  # noqa: E402
 
 CLAIMS = claims[:5]  # any claims will do: the answers are made up
@@ -190,7 +190,7 @@ def run_checks(pool, new_batch):
     print("\n5. A crash in the middle of a batch")
     # Another program works the claims one by one, and dies in the decision of the fourth. The fifth has not been started.
     batch_id = new_batch()
-    code = subprocess.run([sys.executable, __file__, CRASH, batch_id]).returncode
+    code = subprocess.run([sys.executable, __file__, CRASH, batch_id, "--dataset", DATASET_KEY]).returncode
     model = MadeUpModel()
     answers, summary = run(pool, batch_id, model)
     check("the batch is finished: the three claims done before are not worked again", code == CRASH_CODE and summary["done_before"] == 3 and sorted(model.decision_calls) == sorted([FOURTH, FIFTH]))

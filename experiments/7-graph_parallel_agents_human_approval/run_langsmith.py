@@ -97,6 +97,13 @@ def langsmith_rows_of(rows):
     return [(row["run"].id, project_ids[row["run"].session_name], row["run"].outputs["thread_id"]) for row in rows if row["run"].outputs and "thread_id" in row["run"].outputs]
 
 
+def link_with_langsmith(pool, rows):
+    """Save which row is each claim, and note there the decisions a person took before the batch was scored, for example if it was cut short."""
+    langsmith_rows = langsmith_rows_of(rows)
+    save_langsmith_rows(pool, langsmith_rows)
+    send_decisions(pool, client, [thread_id for _, _, thread_id in langsmith_rows])
+
+
 def main():
     resumed_batch = take_resume_argument()
     timelines = []  # the answers of each batch (one for each repetition), to draw them at the end
@@ -105,18 +112,15 @@ def main():
         if problem:
             raise SystemExit(f"{problem}\nTo see the latest batches:  uv run python {SCRIPT}/review_claims.py")
         try:
-            rows = run_experiment(
+            run_experiment(
                 script=__file__,
                 technique="Agent (LangGraph) + payout tool + checkpoints, in parallel",
                 kind="Agent",
                 description=f"The agent as a LangGraph graph, working up to {MAX_CONCURRENCY} claims at once. The ones over $1,000 wait for a person",
                 work_batch=lambda claims: work_batch(pool, claims, resumed_batch, timelines),
+                after_scoring=lambda rows: link_with_langsmith(pool, rows),
                 metadata={"max_concurrency": MAX_CONCURRENCY},
             )
-            langsmith_rows = langsmith_rows_of(rows)
-            save_langsmith_rows(pool, langsmith_rows)
-            # A person can decide before the batch is scored, for example if it was cut short. Those decisions are noted now.
-            send_decisions(pool, client, [thread_id for _, _, thread_id in langsmith_rows])
         finally:
             # The charts go last: if one could not be drawn, the scores of a batch that is already paid for are safe in LangSmith.
             for answers in timelines:

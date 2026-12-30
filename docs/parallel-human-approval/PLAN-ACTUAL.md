@@ -46,7 +46,7 @@
 - Que la persona corrija el importe: solo aprueba o rechaza.
 
 ## Para después
-- El 7 no avisa cuando `MAX_REQUESTS_PER_MINUTE` está puesto (el 6 sí). Y con `N_TIMES` mayor que 1, los claims se enlazan con LangSmith al final de todas las repeticiones: si una falla, las anteriores se quedan sin enlazar.
+- El 7 no avisa cuando `MAX_REQUESTS_PER_MINUTE` está puesto (el 6 sí).
 - Comparar el 5 y el 7 con los 25 claims (`TINY = False`, unos 2 céntimos cada uno), para ver si acierta igual en menos tiempo.
 - El GIF del README principal enseña la salida de la terminal antes de los colores nuevos.
 
@@ -55,3 +55,7 @@
 - **Reintentos del 6:** se reintenta cualquier error, como en el 7.
 - **Cortes del 5 al guardar un paso:** un claim aprobado podía quedarse sin pagar, sin que se pudiera aprobar ni terminar. Ahora sale en la lista y se termina con `--finish`.
 - **`DATABASE_URL` mal escrita en el 5:** sale un mensaje claro.
+
+## Comentarios de CodeRabbit en la PR #6 (2026-12-30)
+- **`check_batch.py --dataset even-harder`:** daba 28 de 31, porque el programa que se corta a propósito cargaba los claims de `harder`. Ahora recibe el mismo dataset.
+- **Si fallaba el informe, los claims se quedaban sin enlazar con LangSmith.** Ahora se enlazan antes del informe, y después de cada repetición: con `N_TIMES` mayor que 1, si una falla, las anteriores ya están enlazadas.

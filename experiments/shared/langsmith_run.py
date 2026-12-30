@@ -119,8 +119,8 @@ async def evaluate_async(decide, options):
     return [row async for row in await client.aevaluate(target, **options)]
 
 
-def run_experiment(decide=None, *, script, technique, kind, description, prepare=None, work_batch=None, metadata=None): # RUN_EXPERIMENT
-    """Run an experiment N_TIMES over the dataset, show its report and return the rows of LangSmith, one for each claim and repetition.
+def run_experiment(decide=None, *, script, technique, kind, description, prepare=None, work_batch=None, after_scoring=None, metadata=None): # RUN_EXPERIMENT
+    """Run an experiment N_TIMES over the dataset, and show its report.
 
     decide: takes a claim and returns the answer (decision, payout, rationale, cost, seconds). It can be `async`.
     script: `__file__`. The folder it is in gives the experiment its name.
@@ -128,6 +128,7 @@ def run_experiment(decide=None, *, script, technique, kind, description, prepare
     prepare: an `async` function to run once before the first claim, if the experiment needs it.
     work_batch: instead of `decide`, for an experiment that works all the claims at once (experiments 6 and 7). It takes the list of claims
         and returns {claim_id: answer}. The answer of a claim that failed is {"error": the reason}.
+    after_scoring: a function to call after each repetition, with its rows of LangSmith. It goes before the report, so that it is done even if the report fails.
     metadata: more details to save with the experiment in LangSmith.
     """
     reject_other_arguments()
@@ -136,7 +137,7 @@ def run_experiment(decide=None, *, script, technique, kind, description, prepare
     # One tag for the N_TIMES experiments of this launch, so compare_experiments_from_langsmith.py --models can group them.
     batch = datetime.datetime.now().isoformat()
 
-    tables, all_rows, failed = [], [], 0
+    tables, failed = [], 0
     with asyncio.Runner() as runner:  # one event loop for all the repetitions: the model's connection stays tied to the first one it uses
         if prepare:
             runner.run(prepare())
@@ -160,13 +161,13 @@ def run_experiment(decide=None, *, script, technique, kind, description, prepare
                 "max_concurrency": 1,  # one claim at a time: `recorded` is shared state
             }
             rows = runner.run(evaluate_async(decide, options)) if inspect.iscoroutinefunction(decide) else evaluate(decide, options)
-            all_rows.extend(rows)
             pairs = [(row["example"].metadata["claim_id"], row["run"].outputs, row["example"].outputs) for row in rows if row["run"].outputs and "decision" in row["run"].outputs]
             failed += len(rows) - len(pairs)
             if not pairs:
                 raise SystemExit("Every claim failed, so there is nothing to score. The first error is printed above (look for 'Error running target function').")
+            if after_scoring:
+                after_scoring(rows)
             tables.append(score_table(pairs).assign(run=run))
     show_report(pd.concat(tables, ignore_index=True), name)
     if failed:
         print(f"\n{style('WARNING', 'warning')}: {failed} of the {len(examples) * N_TIMES} answers failed and are NOT in these scores. The errors are printed above")
-    return all_rows
