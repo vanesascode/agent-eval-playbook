@@ -33,7 +33,7 @@ def record_decision(claim_id: str, rationale: str, decision: Literal["approve", 
 
 
 @tool(parse_docstring=True)
-def calculate_payout(policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float = 0.0) -> Payout:
+def calculate_payout(policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float = 0.0) -> Payout | str:
     """Work out the payout on an approved claim with the company's payout rules.
 
     Args:
@@ -45,4 +45,7 @@ def calculate_payout(policy_id: str, benefit: Benefit, lines: list[Line], paid_b
     Returns:
         The calculation, the payout and whether it needs sign-off
     """
+    if policy_id not in policies:
+        # The model sees the message and can correct itself. An error here would make the whole claim fail.
+        return f"There is no policy {policy_id}. Check the policy id in the claim and call the tool again"
     return work_out_payout(policies[policy_id], benefit, lines, paid_by_others)

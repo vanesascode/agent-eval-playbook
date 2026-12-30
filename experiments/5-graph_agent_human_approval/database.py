@@ -9,6 +9,7 @@ from contextlib import contextmanager
 
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -43,6 +44,10 @@ def open_database():
             "DATABASE_URL is missing: experiment 5 saves its state in a Postgres database.\n"
             "In Supabase: Connect > Direct > Session pooler. Copy that address, with your password in it, to DATABASE_URL in .env"
         )
+    try:
+        conninfo_to_dict(url)  # it only reads the address, without connecting
+    except psycopg.ProgrammingError:  # its message is not shown: it could have a part of the password
+        raise SystemExit("DATABASE_URL is not a valid address. It has to look like postgresql://user:password@host:5432/postgres. Check it in .env") from None
     try:
         # One connection first: if something is wrong, the reason is clear. A pool would only say that it ran out of time.
         with psycopg.connect(url, **CONNECTION_SETTINGS) as connection:
@@ -91,7 +96,8 @@ def find_waiting_threads(pool, limit=50):
     """The ids of the threads that are paused, the latest first.
 
     LangGraph has no function for this. When a graph pauses, it saves a row in checkpoint_writes with the channel
-    `__interrupt__`. A thread is waiting if its last checkpoint has that row.
+    `__interrupt__`. A thread is waiting if its last checkpoint has that row, unless somebody has approved it already: then it also has
+    `branch:to:pay`, and it was cut short before the next checkpoint (find_unpaid_threads).
     """
     with pool.connection() as connection:
         rows = connection.execute(
@@ -101,6 +107,9 @@ def find_waiting_threads(pool, limit=50):
             WHERE EXISTS (
                 SELECT 1 FROM checkpoint_writes AS writes
                 WHERE writes.thread_id = last.thread_id AND writes.checkpoint_id = last.checkpoint_id AND writes.channel = '__interrupt__'
+            ) AND NOT EXISTS (
+                SELECT 1 FROM checkpoint_writes AS writes
+                WHERE writes.thread_id = last.thread_id AND writes.checkpoint_id = last.checkpoint_id AND writes.channel = 'branch:to:pay'
             )
             ORDER BY last.checkpoint_id DESC
             LIMIT %s
@@ -111,16 +120,21 @@ def find_waiting_threads(pool, limit=50):
 
 
 def find_unpaid_threads(pool, limit=50):
-    """The ids of the threads that were cut short at the payment, the latest first: everything is decided, but it is not paid.
+    """The ids of the threads that were cut short after the decision to approve, the latest first: they are not paid, and nobody would notice.
 
     When the next step is `pay`, LangGraph saves `branch:to:pay` in the checkpoint. It is still in the last one if that step never finished.
+    But LangGraph saves each step in two goes: first its result, in checkpoint_writes, and then the checkpoint. If the program is cut short
+    between the two, what comes next (`pay`, or `approval`) is only in checkpoint_writes.
     """
     with pool.connection() as connection:
         rows = connection.execute(
             """
             SELECT last.thread_id
             FROM (SELECT DISTINCT ON (thread_id) thread_id, checkpoint_id, checkpoint FROM checkpoints ORDER BY thread_id, checkpoint_id DESC) AS last
-            WHERE last.checkpoint->'channel_values' ? 'branch:to:pay'
+            WHERE (last.checkpoint->'channel_values' ? 'branch:to:pay' OR EXISTS (
+                SELECT 1 FROM checkpoint_writes AS writes
+                WHERE writes.thread_id = last.thread_id AND writes.checkpoint_id = last.checkpoint_id AND writes.channel IN ('branch:to:pay', 'branch:to:approval')
+            )) AND NOT EXISTS (SELECT 1 FROM payments WHERE payments.thread_id = last.thread_id)
             ORDER BY last.checkpoint_id DESC
             LIMIT %s
             """,

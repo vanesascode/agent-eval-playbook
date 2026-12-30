@@ -21,7 +21,7 @@ class CallMeter:
         self.seconds = 0.0  # seconds it took, without that wait. It is known at the end
 
 
-# The meter of the claim that is being worked. It is a ContextVar and not a normal variable because experiment 6 works several
+# The meter of the claim that is being worked. It is a ContextVar and not a normal variable because experiments 6 and 7 work several
 # claims at once: with a ContextVar each claim sees its own meter, and one does not add up the waiting of the others.
 _current_meter = ContextVar("current_meter", default=None)
 

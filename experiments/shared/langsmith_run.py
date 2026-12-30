@@ -119,15 +119,16 @@ async def evaluate_async(decide, options):
     return [row async for row in await client.aevaluate(target, **options)]
 
 
-def run_experiment(decide=None, *, script, technique, kind, description, prepare=None, work_batch=None, metadata=None): # RUN_EXPERIMENT
-    """Run an experiment N_TIMES over the dataset and show its report.
+def run_experiment(decide=None, *, script, technique, kind, description, prepare=None, work_batch=None, after_scoring=None, metadata=None): # RUN_EXPERIMENT
+    """Run an experiment N_TIMES over the dataset, and show its report.
 
     decide: takes a claim and returns the answer (decision, payout, rationale, cost, seconds). It can be `async`.
     script: `__file__`. The folder it is in gives the experiment its name.
     technique, kind, description: how the experiment is described in LangSmith. kind is "LLM" (one call) or "Agent".
     prepare: an `async` function to run once before the first claim, if the experiment needs it.
-    work_batch: instead of `decide`, for an experiment that works all the claims at once (experiment 6). It takes the list of claims
+    work_batch: instead of `decide`, for an experiment that works all the claims at once (experiments 6 and 7). It takes the list of claims
         and returns {claim_id: answer}. The answer of a claim that failed is {"error": the reason}.
+    after_scoring: a function to call after each repetition, with its rows of LangSmith. It goes before the report, so that it is done even if the report fails.
     metadata: more details to save with the experiment in LangSmith.
     """
     reject_other_arguments()
@@ -164,6 +165,8 @@ def run_experiment(decide=None, *, script, technique, kind, description, prepare
             failed += len(rows) - len(pairs)
             if not pairs:
                 raise SystemExit("Every claim failed, so there is nothing to score. The first error is printed above (look for 'Error running target function').")
+            if after_scoring:
+                after_scoring(rows)
             tables.append(score_table(pairs).assign(run=run))
     show_report(pd.concat(tables, ignore_index=True), name)
     if failed:

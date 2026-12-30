@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))  # so that `shared` is found
 import shared.settings  # noqa: E402, F401  (it loads .env)
 from database import find_payments, find_unpaid_threads, find_waiting_threads, open_database  # noqa: E402
 from graph import approve, build_graph, carry_on, thread_config  # noqa: E402
+from shared.scoring import needs_approval  # noqa: E402
 
 LIMIT = 50
 
@@ -33,14 +34,20 @@ def no_model(*args):
 
 
 def payment_was_cut_short(state):
-    """Whether everything is decided (and approved, if it was needed) and only the payment is missing."""
-    return state.next == ("pay",)
+    """Whether the agent approved the claim, nobody is being waited for, and there is still something to do: the payment never got there."""
+    # Why `tasks` and not `next`: if the program is cut short while a step is being saved, `next` is empty, as if the claim had
+    # finished, but `tasks` still has the step.
+    return bool(state.tasks) and not state.interrupts and state.values.get("decision") == "approve" and state.values["payout"] > 0
 
 
 def unpaid_reason(state):
     """Why a claim whose payment was cut short is not paid."""
     approved_by = state.values.get("approved_by")
-    return f"approved by {approved_by}, but the payment was cut short" if approved_by else "it needs no approval, but the payment was cut short"
+    if approved_by:
+        return f"approved by {approved_by}, but the payment was cut short"
+    if needs_approval(state.values):
+        return "it was cut short before asking a person for the approval"
+    return "it needs no approval, but the payment was cut short"
 
 
 def show_unpaid(graph, pool):
@@ -52,7 +59,7 @@ def show_unpaid(graph, pool):
     for thread_id in threads:
         state = graph.get_state(thread_config(thread_id))
         print(f"{thread_id}   ${state.values['payout']:,.2f}   {unpaid_reason(state)}")
-    print(f"\nTo pay one: add its name and --finish, for example: {threads[0]} --finish\n")
+    print(f"\nTo finish one: add its name and --finish, for example: {threads[0]} --finish\n")
 
 
 def show_waiting(graph, pool):
@@ -88,7 +95,7 @@ def show_steps(graph, pool, thread_id):
     elif history[-1].interrupts:
         print("Not paid: it is waiting for a person's approval")
     elif payment_was_cut_short(history[-1]):
-        print(f"NOT PAID: {unpaid_reason(history[-1])}. To pay it: {thread_id} --finish")
+        print(f"NOT PAID: {unpaid_reason(history[-1])}. To finish it: {thread_id} --finish")
     else:
         print("Not paid")
 
@@ -118,7 +125,7 @@ def main():
         try:
             if options.approve:
                 if payment_was_cut_short(state):
-                    raise SystemExit(f"{options.thread} needs no more approvals: {unpaid_reason(state)}. To pay it, use --finish instead of --approve")
+                    raise SystemExit(f"{options.thread} is not waiting for approval: {unpaid_reason(state)}. To go on with it, use --finish instead of --approve")
                 if not state.interrupts:
                     raise SystemExit(f"{options.thread} is not waiting for approval. To see how it ended, write its name without --approve")
                 approve(graph, options.thread, options.approve.strip())
@@ -126,8 +133,8 @@ def main():
             if options.finish:
                 if not payment_was_cut_short(state):
                     raise SystemExit(f"{options.thread} has no payment to finish. To see where it is, write its name without --finish")
-                carry_on(graph, options.thread)  # it goes on from the last checkpoint: only the pay step is left
-                print("Payment finished\n")
+                carry_on(graph, options.thread)  # it goes on from the last checkpoint, until it is paid or needs a person
+                print("Finished. This is how it is now:\n")
         except psycopg.Error as error:
             raise SystemExit(
                 f"The database failed: {' '.join(str(error).split())}\n"

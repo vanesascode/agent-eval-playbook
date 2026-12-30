@@ -146,7 +146,7 @@ def score_table(pairs):
             "rationale": answer["rationale"],
             "seconds": answer.get("seconds"),
             "replies_429": answer.get("replies_429"),
-            # Only experiment 6 has these two. The others work one claim at a time.
+            # Only experiments 6 and 7 have these two. The others work one claim at a time.
             "tries": len(answer["attempts"]) if "attempts" in answer else None,
             "seconds_per_run": answer.get("seconds_per_run"),  # the same in all the claims of a batch
         })
