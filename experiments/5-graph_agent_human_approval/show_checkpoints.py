@@ -125,7 +125,7 @@ def main():
         try:
             if options.approve:
                 if payment_was_cut_short(state):
-                    raise SystemExit(f"{options.thread} needs no more approvals: {unpaid_reason(state)}. To finish it, use --finish instead of --approve")
+                    raise SystemExit(f"{options.thread} is not waiting for approval: {unpaid_reason(state)}. To go on with it, use --finish instead of --approve")
                 if not state.interrupts:
                     raise SystemExit(f"{options.thread} is not waiting for approval. To see how it ended, write its name without --approve")
                 approve(graph, options.thread, options.approve.strip())

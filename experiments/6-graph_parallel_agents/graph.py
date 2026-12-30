@@ -37,7 +37,8 @@ from shared.scoring import needs_approval
 #
 # Which errors are tried again: all of them (retry_on=Exception). By default, LangGraph leaves out a ValueError or a RuntimeError, because they
 # are usually mistakes in the code. But some come from the model's side: if OpenRouter answers with an error inside a normal reply,
-# LangChain raises a ValueError. A mistake in the code would fail 3 times in the same way, and that only costs a little time.
+# LangChain raises a ValueError. A mistake in the code would fail 3 times in the same way:
+# that costs a little time, and the calls to the model made before the mistake are paid for each time.
 #
 # Is it safe to repeat a claim? Yes: if the agent had already recorded its decision when it failed, record_decision
 # refuses the second one and the first one stands. In a real system, a node that is retried must never be able to pay twice.
